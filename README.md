@@ -10,7 +10,7 @@ Data dan kode untuk skripsi **"Pengaruh Beli Bersih Investor Asing dan Partisipa
 | `data/bbca_harian.csv` | Data harian gabungan hasil `code/susun_data.py` |
 | `code/` | Skrip analisis (lihat urutan di bawah) |
 | `out/` | Keluaran analisis: `hasil.json`, data 1.650 observasi, output statsmodels, gambar |
-| `aplikasi/` | Aplikasi browser untuk menjalankan ulang 23 langkah perhitungan dan mencocokkan 245 angka dengan naskah |
+| `docs/` | Aplikasi browser untuk menjalankan ulang 23 langkah perhitungan dan mencocokkan 245 angka dengan naskah |
 
 ## Menjalankan analisis
 
@@ -27,9 +27,11 @@ Angka di naskah memakai statsmodels 0.15. Dengan statsmodels 0.14, statistik Bre
 
 ## Aplikasi
 
+Aplikasi ada di folder `docs/` agar bisa diterbitkan dengan GitHub Pages (Settings → Pages → Deploy from a branch → `main` / `/docs`). Alamatnya: https://frangkypratama.github.io/skripsi/
+
 ```bash
-python aplikasi/periksa.py         # jalankan 23 langkah di Python biasa, cocokkan dengan naskah
-python -m http.server -d aplikasi  # lalu buka http://localhost:8000
+python docs/periksa.py           # jalankan 23 langkah di Python biasa, cocokkan dengan naskah
+python -m http.server -d docs      # lalu buka http://localhost:8000
 ```
 
 Aplikasi memuat Python (Pyodide 0.27.2) dari CDN jsDelivr, jadi perlu internet. Halaman tidak bisa dibuka langsung dari berkas (`file://`) karena browser memblokir pengambilan `langkah.json` dan `mentah.json`.

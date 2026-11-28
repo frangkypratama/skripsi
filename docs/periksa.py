@@ -1,5 +1,5 @@
 """Menjalankan ke-23 langkah aplikasi dengan Python biasa dan mencocokkan setiap angka dengan kolom Naskah di langkah.json.
-Pemakaian (dari folder repo):  python aplikasi/periksa.py"""
+Pemakaian (dari folder repo):  python docs/periksa.py"""
 import io, json, contextlib
 from pathlib import Path
 
