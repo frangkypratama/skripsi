@@ -1,0 +1,5186 @@
+{
+ "prelude": "# ---- kode bantu (dijalankan sekali sebelum langkah pertama) ----\nimport io, base64, warnings\nimport numpy as np, pandas as pd\nimport statsmodels.api as sm\nimport statsmodels.formula.api as smf\nfrom scipy import stats\nfrom pathlib import Path\nwarnings.filterwarnings(\"ignore\")\nimport matplotlib\nmatplotlib.use(\"Agg\")\nimport matplotlib.pyplot as plt\nplt.rcParams.update({\"font.size\": 9, \"axes.spines.top\": False, \"axes.spines.right\": False})\nBIRU, MERAH, ABU = \"#0b4f8a\", \"#c1121f\", \"#8a8f98\"\nGAMBAR = []\n\ndef f(x, d=2):\n    \"\"\"Format angka gaya Indonesia, contoh 1.234,56 (sama dengan tabel skripsi).\"\"\"\n    s = f\"{x:,.{d}f}\"\n    return s.replace(\",\", \"_\").replace(\".\", \",\").replace(\"_\", \".\").replace(\"-\", \"−\")\n\ndef fp(p):\n    \"\"\"Format nilai signifikansi seperti di skripsi.\"\"\"\n    return \"<0,0001\" if p < 0.0001 else f(p, 4)\n\nBULAN = [\"Januari\", \"Februari\", \"Maret\", \"April\", \"Mei\", \"Juni\", \"Juli\", \"Agustus\", \"September\", \"Oktober\", \"November\", \"Desember\"]\ndef tgl(t):\n    return f\"{t.day} {BULAN[t.month - 1]} {t.year}\"\n\ndef tampil(fig):\n    \"\"\"Simpan grafik matplotlib supaya muncul di halaman.\"\"\"\n    buf = io.BytesIO(); fig.savefig(buf, format=\"png\", dpi=130, bbox_inches=\"tight\"); plt.close(fig)\n    GAMBAR.append(base64.b64encode(buf.getvalue()).decode())",
+ "langkah": [
+  {
+   "id": "mentah",
+   "judul": "Data mentah menjadi data harian",
+   "letak": "Subbab 3.4 dan 3.7.1",
+   "awam": "Membaca berkas mentah dari BEI (harga, volume, beli dan jual asing), Yahoo Finance (IHSG), dan Bank Indonesia (JISDOR). Jumlah setiap kolom dicocokkan dengan jumlah kontrol saat pengunduhan, lalu data digabung per tanggal.",
+   "kode": "R = Path(\"/data\")\n\ndef baca(teks, mulai, kolom):\n    \"\"\"Setiap baris berkas mentah: selisih hari dari baris sebelumnya, lalu nilai-nilai kolom.\"\"\"\n    t = pd.Timestamp(mulai); isi = []\n    for baris in teks.strip().split(\";\"):\n        v = [int(x) for x in baris.split(\",\")]\n        t = t + pd.Timedelta(days=v[0]); isi.append([t] + v[1:])\n    return pd.DataFrame(isi, columns=[\"date\"] + kolom)\n\n# 1) jumlah kontrol: total setiap kolom harus sama dengan yang dicatat saat pengunduhan\nCEK_MENTAH = {\"bbca_c1.txt\": (560, [833, 14504225, 14509075, 182104158, 117035597, 110649263]),\n              \"bbca_c2.txt\": (560, [856, 4966675, 4969200, 472321151, 325917249, 323969863]),\n              \"bbca_c3.txt\": (532, [815, 4287305, 4282305, 808811778, 465933876, 561459654]),\n              \"jk.txt\": (1653, [2510, 1104881971]), \"jisdor.txt\": (1657, [2510, 25676978]), \"fx.txt\": (1788, [2511, 27679090])}\nsemua_cocok = True\nfor nama, (n, total) in CEK_MENTAH.items():\n    baris = [[int(x) for x in r.split(\",\")] for r in (R / \"raw\" / nama).read_text().strip().split(\";\")]\n    cocok = len(baris) == n and [sum(c) for c in zip(*baris)] == total\n    semua_cocok &= cocok\n    print(f\"{nama:<12} {len(baris):>5} baris   jumlah kontrol {'cocok' if cocok else 'TIDAK COCOK'}\")\n\n# 2) BBCA dari BEI (satuan lot; 1 lot = 100 lembar)\nb = baca(\";\".join((R / f\"raw/bbca_c{i}.txt\").read_text().strip() for i in (1, 2, 3)), \"2020-01-01\",\n         [\"previous\", \"close\", \"vol_lot\", \"fb_lot\", \"fs_lot\"])\nfor c in [\"vol_lot\", \"fb_lot\", \"fs_lot\"]:\n    b[c.replace(\"_lot\", \"\")] = b[c] * 100\n# 3) IHSG (disimpan dikali 100) dan kurs JISDOR\njk = baca((R / \"raw/jk.txt\").read_text(), \"2019-12-26\", [\"ihsg100\"]); jk[\"ihsg\"] = jk.ihsg100 / 100\njis = baca((R / \"raw/jisdor.txt\").read_text(), \"2019-12-26\", [\"jisdor\"])\n# 4) gabung per tanggal; hari tanpa JISDOR memakai JISDOR terakhir sebelumnya\nharian = b.merge(jk[[\"date\", \"ihsg\"]], on=\"date\", how=\"left\")\nharian = pd.merge_asof(harian.sort_values(\"date\"), jis.sort_values(\"date\"), on=\"date\", direction=\"backward\")\nprint(\"\\nData harian:\", len(harian), \"baris,\", tgl(harian.date.min()), \"sampai\", tgl(harian.date.max()))\nprint(harian[[\"date\", \"previous\", \"close\", \"vol\", \"fb\", \"fs\", \"ihsg\", \"jisdor\"]].tail(5).to_string(index=False))",
+   "cek": [
+    {
+     "label": "Jumlah kontrol data mentah",
+     "letak": "Lampiran 5 (susun_data.py)",
+     "ekspr": "\"cocok\" if semua_cocok else \"tidak cocok\"",
+     "skripsi": "cocok",
+     "di_pdf": null
+    },
+    {
+     "label": "Tanggal data terakhir",
+     "letak": "Subbab 3.4",
+     "ekspr": "tgl(harian.date.max())",
+     "skripsi": "9 November 2026",
+     "di_pdf": null
+    }
+   ],
+   "lama": false
+  },
+  {
+   "id": "variabel",
+   "judul": "Menghitung variabel Y, X1, X2, RM, KURS",
+   "letak": "Tabel 3.1, persamaan 2.1–2.4",
+   "awam": "Membentuk lima variabel penelitian dari data harian. Sebagai contoh, hitungan untuk hari terakhir ditampilkan lengkap dengan angkanya.",
+   "kode": "d = harian[harian.date.dt.dayofweek < 5].copy()           # buang 1 rekaman hari Sabtu 22-05-2021 (anomali)\nd[\"Y\"] = 100 * np.log(d.close / d.previous)                # return harian BBCA (%)\nd[\"X1\"] = (d.fb - d.fs) / (d.fb + d.fs)                    # beli bersih asing\nd[\"X2\"] = (d.fb + d.fs) / (2 * d.vol)                      # partisipasi asing\nd[\"RM\"] = 100 * np.log(d.ihsg / d.ihsg.shift(1))           # return IHSG (%)\nd[\"KURS\"] = 100 * np.log(d.jisdor / d.jisdor.shift(1))     # perubahan kurs JISDOR (%)\nd[\"nilai\"] = d.vol * d.close\nd[\"net_rp\"] = (d.fb - d.fs) * d.close\nd[\"X1_l1\"] = d.X1.shift(1)\nd = d.dropna(subset=[\"Y\", \"X1\", \"X2\", \"RM\", \"KURS\"]).reset_index(drop=True)\nprint(\"Jumlah observasi:\", f(len(d), 0), \"hari bursa,\", tgl(d.date.min()), \"sampai\", tgl(d.date.max()))\n\n# hitungan manual untuk hari terakhir\nh = d.iloc[-1]; k = d.iloc[-2]\nprint(f\"\\nContoh hitungan {tgl(h.date)}:\")\nprint(f\"  Y    = 100 × ln({h.close:.0f} / {h.previous:.0f})                 = {h.Y:.4f} %\")\nprint(f\"  X1   = ({h.fb:.0f} − {h.fs:.0f}) / ({h.fb:.0f} + {h.fs:.0f}) = {h.X1:.4f}\")\nprint(f\"  X2   = ({h.fb:.0f} + {h.fs:.0f}) / (2 × {h.vol:.0f})       = {h.X2:.4f}\")\nprint(f\"  RM   = 100 × ln({h.ihsg:.2f} / {k.ihsg:.2f})             = {h.RM:.4f} %\")\nprint(f\"  KURS = 100 × ln({h.jisdor:.0f} / {k.jisdor:.0f})                   = {h.KURS:.4f} %\")",
+   "cek": [
+    {
+     "label": "Jumlah observasi (n)",
+     "letak": "Subbab 3.5 dan Tabel 4.3",
+     "ekspr": "f(len(d), 0)",
+     "skripsi": "1.650",
+     "di_pdf": true
+    }
+   ],
+   "lama": false
+  },
+  {
+   "id": "tahunan",
+   "judul": "Ringkasan tahunan dan grafik harga",
+   "letak": "Tabel 1.1, Gambar 1.1",
+   "awam": "Harga akhir tahun (disetarakan dengan harga sesudah pemecahan saham 1:5 pada 13 Oktober 2021), return tahunan, nilai beli dan jual asing (volume × harga penutupan), partisipasi asing, dan return IHSG. Grafik menampilkan harga dan beli bersih asing kumulatif.",
+   "kode": "H = harian[harian.date.dt.dayofweek < 5].reset_index(drop=True)\nSPLIT = pd.Timestamp(\"2021-10-13\")\nH[\"adj\"] = np.where(H.date < SPLIT, H.close / 5, H.close)\nH[\"prev_adj\"] = np.where(H.date < SPLIT, H.previous / 5, H.previous)\nihsg_2019 = jk[jk.date < \"2020-01-01\"].ihsg.iloc[-1]          # penutupan IHSG 30 Desember 2019\nprint(\"IHSG akhir 2019:\", ihsg_2019)\nbaris, prev, pi = [], H.prev_adj.iloc[0], ihsg_2019\nfor th, g in H.groupby(H.date.dt.year):\n    fb, fs = (g.fb * g.close).sum() / 1e12, (g.fs * g.close).sum() / 1e12\n    baris.append(dict(tahun=th, harga=g.adj.iloc[-1], ret=100 * (g.adj.iloc[-1] / prev - 1), beli=fb, jual=fs, bersih=fb - fs,\n                      partisipasi=100 * (g.fb.sum() + g.fs.sum()) / (2 * g.vol.sum()), ret_ihsg=100 * (g.ihsg.iloc[-1] / pi - 1)))\n    prev, pi = g.adj.iloc[-1], g.ihsg.iloc[-1]\ntab11 = pd.DataFrame(baris).set_index(\"tahun\")\nprint(tab11.round(2).to_string())\n# Gambar 1.1\nH[\"net_rp\"] = (H.fb - H.fs) * H.close\nkum = H.net_rp.cumsum() / 1e12\npuncak = kum.idxmax()\nprint(f\"\\nBeli bersih kumulatif tertinggi: {kum.max():.2f} triliun pada {tgl(H.date[puncak])}; harga hari itu {H.adj[puncak]:,.0f}\")\nprint(f\"Harga tertinggi periode: {H.adj.max():,.0f} pada {tgl(H.date[H.adj.idxmax()])}\")\nprint(f\"Kumulatif pada {tgl(H.date.iloc[-1])}: {kum.iloc[-1]:.2f} triliun\")\nfig, (a1, a2) = plt.subplots(2, 1, figsize=(9, 4.6), sharex=True)\na1.plot(H.date, H.adj, color=BIRU, lw=1); a1.set_ylabel(\"harga (Rp)\")\na2.fill_between(H.date, 0, kum, where=kum >= 0, color=BIRU, alpha=0.7, lw=0)\na2.fill_between(H.date, 0, kum, where=kum < 0, color=MERAH, alpha=0.7, lw=0); a2.set_ylabel(\"beli bersih kumulatif\\n(Rp triliun)\")\na1.set_title(\"Harga BBCA dan beli bersih investor asing kumulatif\"); tampil(fig)",
+   "cek": [
+    {
+     "label": "Harga akhir 2020",
+     "letak": "Tabel 1.1",
+     "ekspr": "f(tab11.loc[2020, \"harga\"], 0)",
+     "skripsi": "6.770",
+     "di_pdf": true
+    },
+    {
+     "label": "Harga akhir 2021",
+     "letak": "Tabel 1.1",
+     "ekspr": "f(tab11.loc[2021, \"harga\"], 0)",
+     "skripsi": "7.300",
+     "di_pdf": true
+    },
+    {
+     "label": "Harga akhir 2022",
+     "letak": "Tabel 1.1",
+     "ekspr": "f(tab11.loc[2022, \"harga\"], 0)",
+     "skripsi": "8.550",
+     "di_pdf": true
+    },
+    {
+     "label": "Harga akhir 2023",
+     "letak": "Tabel 1.1",
+     "ekspr": "f(tab11.loc[2023, \"harga\"], 0)",
+     "skripsi": "9.400",
+     "di_pdf": true
+    },
+    {
+     "label": "Harga akhir 2024",
+     "letak": "Tabel 1.1",
+     "ekspr": "f(tab11.loc[2024, \"harga\"], 0)",
+     "skripsi": "9.675",
+     "di_pdf": true
+    },
+    {
+     "label": "Harga akhir 2025",
+     "letak": "Tabel 1.1",
+     "ekspr": "f(tab11.loc[2025, \"harga\"], 0)",
+     "skripsi": "8.075",
+     "di_pdf": true
+    },
+    {
+     "label": "Harga akhir 2026",
+     "letak": "Tabel 1.1",
+     "ekspr": "f(tab11.loc[2026, \"harga\"], 0)",
+     "skripsi": "5.325",
+     "di_pdf": true
+    },
+    {
+     "label": "Return harga 2020 (%)",
+     "letak": "Tabel 1.1",
+     "ekspr": "f(tab11.loc[2020, \"ret\"], 2)",
+     "skripsi": "1,27",
+     "di_pdf": true
+    },
+    {
+     "label": "Return harga 2021 (%)",
+     "letak": "Tabel 1.1",
+     "ekspr": "f(tab11.loc[2021, \"ret\"], 2)",
+     "skripsi": "7,83",
+     "di_pdf": true
+    },
+    {
+     "label": "Return harga 2022 (%)",
+     "letak": "Tabel 1.1",
+     "ekspr": "f(tab11.loc[2022, \"ret\"], 2)",
+     "skripsi": "17,12",
+     "di_pdf": true
+    },
+    {
+     "label": "Return harga 2023 (%)",
+     "letak": "Tabel 1.1",
+     "ekspr": "f(tab11.loc[2023, \"ret\"], 2)",
+     "skripsi": "9,94",
+     "di_pdf": true
+    },
+    {
+     "label": "Return harga 2024 (%)",
+     "letak": "Tabel 1.1",
+     "ekspr": "f(tab11.loc[2024, \"ret\"], 2)",
+     "skripsi": "2,93",
+     "di_pdf": true
+    },
+    {
+     "label": "Return harga 2025 (%)",
+     "letak": "Tabel 1.1",
+     "ekspr": "f(tab11.loc[2025, \"ret\"], 2)",
+     "skripsi": "−16,54",
+     "di_pdf": true
+    },
+    {
+     "label": "Return harga 2026 (%)",
+     "letak": "Tabel 1.1",
+     "ekspr": "f(tab11.loc[2026, \"ret\"], 2)",
+     "skripsi": "−34,06",
+     "di_pdf": true
+    },
+    {
+     "label": "Beli bersih asing 2020 (Rp triliun)",
+     "letak": "Tabel 1.1",
+     "ekspr": "f(tab11.loc[2020, \"bersih\"], 2)",
+     "skripsi": "−1,32",
+     "di_pdf": true
+    },
+    {
+     "label": "Beli bersih asing 2021 (Rp triliun)",
+     "letak": "Tabel 1.1",
+     "ekspr": "f(tab11.loc[2021, \"bersih\"], 2)",
+     "skripsi": "6,64",
+     "di_pdf": true
+    },
+    {
+     "label": "Beli bersih asing 2022 (Rp triliun)",
+     "letak": "Tabel 1.1",
+     "ekspr": "f(tab11.loc[2022, \"bersih\"], 2)",
+     "skripsi": "2,55",
+     "di_pdf": true
+    },
+    {
+     "label": "Beli bersih asing 2023 (Rp triliun)",
+     "letak": "Tabel 1.1",
+     "ekspr": "f(tab11.loc[2023, \"bersih\"], 2)",
+     "skripsi": "0,75",
+     "di_pdf": true
+    },
+    {
+     "label": "Beli bersih asing 2024 (Rp triliun)",
+     "letak": "Tabel 1.1",
+     "ekspr": "f(tab11.loc[2024, \"bersih\"], 2)",
+     "skripsi": "0,84",
+     "di_pdf": true
+    },
+    {
+     "label": "Beli bersih asing 2025 (Rp triliun)",
+     "letak": "Tabel 1.1",
+     "ekspr": "f(tab11.loc[2025, \"bersih\"], 2)",
+     "skripsi": "−28,64",
+     "di_pdf": true
+    },
+    {
+     "label": "Beli bersih asing 2026 (Rp triliun)",
+     "letak": "Tabel 1.1",
+     "ekspr": "f(tab11.loc[2026, \"bersih\"], 2)",
+     "skripsi": "−35,71",
+     "di_pdf": true
+    },
+    {
+     "label": "Partisipasi asing 2020 (%)",
+     "letak": "Tabel 1.1",
+     "ekspr": "f(tab11.loc[2020, \"partisipasi\"], 2)",
+     "skripsi": "62,40",
+     "di_pdf": true
+    },
+    {
+     "label": "Partisipasi asing 2021 (%)",
+     "letak": "Tabel 1.1",
+     "ekspr": "f(tab11.loc[2021, \"partisipasi\"], 2)",
+     "skripsi": "61,48",
+     "di_pdf": true
+    },
+    {
+     "label": "Partisipasi asing 2022 (%)",
+     "letak": "Tabel 1.1",
+     "ekspr": "f(tab11.loc[2022, \"partisipasi\"], 2)",
+     "skripsi": "65,56",
+     "di_pdf": true
+    },
+    {
+     "label": "Partisipasi asing 2023 (%)",
+     "letak": "Tabel 1.1",
+     "ekspr": "f(tab11.loc[2023, \"partisipasi\"], 2)",
+     "skripsi": "69,30",
+     "di_pdf": true
+    },
+    {
+     "label": "Partisipasi asing 2024 (%)",
+     "letak": "Tabel 1.1",
+     "ekspr": "f(tab11.loc[2024, \"partisipasi\"], 2)",
+     "skripsi": "71,58",
+     "di_pdf": true
+    },
+    {
+     "label": "Partisipasi asing 2025 (%)",
+     "letak": "Tabel 1.1",
+     "ekspr": "f(tab11.loc[2025, \"partisipasi\"], 2)",
+     "skripsi": "64,10",
+     "di_pdf": true
+    },
+    {
+     "label": "Partisipasi asing 2026 (%)",
+     "letak": "Tabel 1.1",
+     "ekspr": "f(tab11.loc[2026, \"partisipasi\"], 2)",
+     "skripsi": "61,91",
+     "di_pdf": true
+    },
+    {
+     "label": "Return IHSG 2020 (%)",
+     "letak": "Tabel 1.1",
+     "ekspr": "f(tab11.loc[2020, \"ret_ihsg\"], 2)",
+     "skripsi": "−5,09",
+     "di_pdf": true
+    },
+    {
+     "label": "Return IHSG 2021 (%)",
+     "letak": "Tabel 1.1",
+     "ekspr": "f(tab11.loc[2021, \"ret_ihsg\"], 2)",
+     "skripsi": "10,08",
+     "di_pdf": true
+    },
+    {
+     "label": "Return IHSG 2022 (%)",
+     "letak": "Tabel 1.1",
+     "ekspr": "f(tab11.loc[2022, \"ret_ihsg\"], 2)",
+     "skripsi": "4,09",
+     "di_pdf": true
+    },
+    {
+     "label": "Return IHSG 2023 (%)",
+     "letak": "Tabel 1.1",
+     "ekspr": "f(tab11.loc[2023, \"ret_ihsg\"], 2)",
+     "skripsi": "6,16",
+     "di_pdf": true
+    },
+    {
+     "label": "Return IHSG 2024 (%)",
+     "letak": "Tabel 1.1",
+     "ekspr": "f(tab11.loc[2024, \"ret_ihsg\"], 2)",
+     "skripsi": "−2,65",
+     "di_pdf": true
+    },
+    {
+     "label": "Return IHSG 2025 (%)",
+     "letak": "Tabel 1.1",
+     "ekspr": "f(tab11.loc[2025, \"ret_ihsg\"], 2)",
+     "skripsi": "22,13",
+     "di_pdf": true
+    },
+    {
+     "label": "Return IHSG 2026 (%)",
+     "letak": "Tabel 1.1",
+     "ekspr": "f(tab11.loc[2026, \"ret_ihsg\"], 2)",
+     "skripsi": "−41,32",
+     "di_pdf": true
+    },
+    {
+     "label": "Puncak beli bersih kumulatif (Rp triliun)",
+     "letak": "Subbab 1.1",
+     "ekspr": "f(kum.max(), 1)",
+     "skripsi": "16,4",
+     "di_pdf": true
+    },
+    {
+     "label": "Tanggal puncak",
+     "letak": "Subbab 1.1",
+     "ekspr": "tgl(H.date[puncak])",
+     "skripsi": "23 September 2024",
+     "di_pdf": true
+    },
+    {
+     "label": "Harga tertinggi (Rp)",
+     "letak": "Subbab 1.1",
+     "ekspr": "f(H.adj.max(), 0)",
+     "skripsi": "10.950",
+     "di_pdf": true
+    },
+    {
+     "label": "Jual bersih kumulatif akhir (Rp triliun)",
+     "letak": "Subbab 1.1",
+     "ekspr": "f(-kum.iloc[-1], 2)",
+     "skripsi": "54,89",
+     "di_pdf": true
+    }
+   ],
+   "lama": false
+  },
+  {
+   "id": "lampiran3",
+   "judul": "Data penelitian (Lampiran 3)",
+   "letak": "Lampiran 3",
+   "awam": "Ringkasan bulanan setiap variabel dan data harian 100 hari pertama dan terakhir. Setiap sel dibandingkan dengan tabel di lampiran naskah; hasilnya diringkas menjadi jumlah sel yang sama.",
+   "kode": "BL = [\"Jan\", \"Feb\", \"Mar\", \"Apr\", \"Mei\", \"Jun\", \"Jul\", \"Agu\", \"Sep\", \"Okt\", \"Nov\", \"Des\"]\nM = d.set_index(\"date\").groupby(pd.Grouper(freq=\"ME\")).agg(n=(\"Y\", \"size\"), Y=(\"Y\", \"sum\"), X1=(\"X1\", \"mean\"), X2=(\"X2\", \"mean\"),\n                                                          RM=(\"RM\", \"sum\"), KURS=(\"KURS\", \"sum\"), net=(\"net_rp\", \"sum\"))\ntabel_bulanan = [[f\"{BL[t.month - 1]} {t.year}\", f(q.n, 0), f(q.Y, 2), f(q.X1, 3), f(q.X2, 3), f(q.RM, 2), f(q.KURS, 2), f(q.net / 1e9, 1)]\n                 for t, q in M.iterrows()]\ntabel_harian = [[q.date.strftime(\"%d/%m/%Y\"), f(q.close, 0), f(q.vol / 100, 0), f(q.fb / 100, 0), f(q.fs / 100, 0), f(q.ihsg, 2),\n                 f(q.jisdor, 0), f(q.Y, 3), f(q.X1, 3), f(q.X2, 3)] for _, q in pd.concat([d.head(100), d.tail(100)]).iterrows()]\ndef sama(tabel, naskah):\n    return sum(a == b for r1, r2 in zip(tabel, naskah) for a, b in zip(r1, r2))\nprint(\"Bulan | Hari | ΣY | X1 | X2 | ΣRM | ΣKURS | beli bersih (Rp miliar)\")\nfor r in tabel_bulanan[:3] + [[\"…\"]] + tabel_bulanan[-3:]:\n    print(\" | \".join(r))\ncocok_bln = sama(tabel_bulanan, NASKAH_LAMPIRAN[\"bulanan\"]); cocok_hr = sama(tabel_harian, NASKAH_LAMPIRAN[\"harian\"])\nprint(f\"\\nTabel bulanan: {cocok_bln} dari {sum(map(len, NASKAH_LAMPIRAN['bulanan']))} sel sama dengan lampiran naskah\")\nprint(f\"Tabel harian : {cocok_hr} dari {sum(map(len, NASKAH_LAMPIRAN['harian']))} sel sama dengan lampiran naskah\")",
+   "cek": [
+    {
+     "label": "Sel tabel bulanan yang sama",
+     "letak": "Lampiran 3",
+     "ekspr": "f(cocok_bln, 0)",
+     "skripsi": "664",
+     "di_pdf": null
+    },
+    {
+     "label": "Sel tabel harian yang sama",
+     "letak": "Lampiran 3",
+     "ekspr": "f(cocok_hr, 0)",
+     "skripsi": "2.000",
+     "di_pdf": null
+    }
+   ],
+   "lama": false
+  },
+  {
+   "id": "deskriptif",
+   "judul": "Statistik deskriptif",
+   "letak": "Tabel 4.3",
+   "awam": "Rata-rata, deviasi standar, minimum, median, dan maksimum setiap variabel.",
+   "kode": "V = [\"Y\", \"X1\", \"X2\", \"RM\", \"KURS\"]\ndesk = pd.DataFrame({\"N\": d[V].count(), \"Rata-rata\": d[V].mean(), \"Deviasi standar\": d[V].std(),\n                     \"Minimum\": d[V].min(), \"Median\": d[V].median(), \"Maksimum\": d[V].max()})\nprint(desk.round(4).to_string())",
+   "cek": [
+    {
+     "label": "Return BBCA: rata-rata",
+     "letak": "Tabel 4.3",
+     "ekspr": "f(d[\"Y\"].mean(), 4)",
+     "skripsi": "−0,0139",
+     "di_pdf": true
+    },
+    {
+     "label": "Return BBCA: deviasi standar",
+     "letak": "Tabel 4.3",
+     "ekspr": "f(d[\"Y\"].std(), 4)",
+     "skripsi": "1,8066",
+     "di_pdf": true
+    },
+    {
+     "label": "Return BBCA: minimum",
+     "letak": "Tabel 4.3",
+     "ekspr": "f(d[\"Y\"].min(), 4)",
+     "skripsi": "−16,0343",
+     "di_pdf": true
+    },
+    {
+     "label": "Return BBCA: median",
+     "letak": "Tabel 4.3",
+     "ekspr": "f(d[\"Y\"].median(), 4)",
+     "skripsi": "0,0000",
+     "di_pdf": true
+    },
+    {
+     "label": "Return BBCA: maksimum",
+     "letak": "Tabel 4.3",
+     "ekspr": "f(d[\"Y\"].max(), 4)",
+     "skripsi": "15,9849",
+     "di_pdf": true
+    },
+    {
+     "label": "Beli bersih asing: rata-rata",
+     "letak": "Tabel 4.3",
+     "ekspr": "f(d[\"X1\"].mean(), 4)",
+     "skripsi": "−0,0141",
+     "di_pdf": true
+    },
+    {
+     "label": "Beli bersih asing: deviasi standar",
+     "letak": "Tabel 4.3",
+     "ekspr": "f(d[\"X1\"].std(), 4)",
+     "skripsi": "0,2309",
+     "di_pdf": true
+    },
+    {
+     "label": "Beli bersih asing: minimum",
+     "letak": "Tabel 4.3",
+     "ekspr": "f(d[\"X1\"].min(), 4)",
+     "skripsi": "−0,8420",
+     "di_pdf": true
+    },
+    {
+     "label": "Beli bersih asing: median",
+     "letak": "Tabel 4.3",
+     "ekspr": "f(d[\"X1\"].median(), 4)",
+     "skripsi": "−0,0107",
+     "di_pdf": true
+    },
+    {
+     "label": "Beli bersih asing: maksimum",
+     "letak": "Tabel 4.3",
+     "ekspr": "f(d[\"X1\"].max(), 4)",
+     "skripsi": "0,6065",
+     "di_pdf": true
+    },
+    {
+     "label": "Partisipasi asing: rata-rata",
+     "letak": "Tabel 4.3",
+     "ekspr": "f(d[\"X2\"].mean(), 4)",
+     "skripsi": "0,6518",
+     "di_pdf": true
+    },
+    {
+     "label": "Partisipasi asing: deviasi standar",
+     "letak": "Tabel 4.3",
+     "ekspr": "f(d[\"X2\"].std(), 4)",
+     "skripsi": "0,0962",
+     "di_pdf": true
+    },
+    {
+     "label": "Partisipasi asing: minimum",
+     "letak": "Tabel 4.3",
+     "ekspr": "f(d[\"X2\"].min(), 4)",
+     "skripsi": "0,2234",
+     "di_pdf": true
+    },
+    {
+     "label": "Partisipasi asing: median",
+     "letak": "Tabel 4.3",
+     "ekspr": "f(d[\"X2\"].median(), 4)",
+     "skripsi": "0,6535",
+     "di_pdf": true
+    },
+    {
+     "label": "Partisipasi asing: maksimum",
+     "letak": "Tabel 4.3",
+     "ekspr": "f(d[\"X2\"].max(), 4)",
+     "skripsi": "0,9648",
+     "di_pdf": true
+    },
+    {
+     "label": "Return IHSG: rata-rata",
+     "letak": "Tabel 4.3",
+     "ekspr": "f(d[\"RM\"].mean(), 4)",
+     "skripsi": "−0,0130",
+     "di_pdf": true
+    },
+    {
+     "label": "Return IHSG: deviasi standar",
+     "letak": "Tabel 4.3",
+     "ekspr": "f(d[\"RM\"].std(), 4)",
+     "skripsi": "1,2209",
+     "di_pdf": true
+    },
+    {
+     "label": "Return IHSG: minimum",
+     "letak": "Tabel 4.3",
+     "ekspr": "f(d[\"RM\"].min(), 4)",
+     "skripsi": "−12,3005",
+     "di_pdf": true
+    },
+    {
+     "label": "Return IHSG: median",
+     "letak": "Tabel 4.3",
+     "ekspr": "f(d[\"RM\"].median(), 4)",
+     "skripsi": "0,0409",
+     "di_pdf": true
+    },
+    {
+     "label": "Return IHSG: maksimum",
+     "letak": "Tabel 4.3",
+     "ekspr": "f(d[\"RM\"].max(), 4)",
+     "skripsi": "9,7042",
+     "di_pdf": true
+    },
+    {
+     "label": "Perubahan kurs: rata-rata",
+     "letak": "Tabel 4.3",
+     "ekspr": "f(d[\"KURS\"].mean(), 4)",
+     "skripsi": "0,0160",
+     "di_pdf": true
+    },
+    {
+     "label": "Perubahan kurs: deviasi standar",
+     "letak": "Tabel 4.3",
+     "ekspr": "f(d[\"KURS\"].std(), 4)",
+     "skripsi": "0,4046",
+     "di_pdf": true
+    },
+    {
+     "label": "Perubahan kurs: minimum",
+     "letak": "Tabel 4.3",
+     "ekspr": "f(d[\"KURS\"].min(), 4)",
+     "skripsi": "−2,5001",
+     "di_pdf": true
+    },
+    {
+     "label": "Perubahan kurs: median",
+     "letak": "Tabel 4.3",
+     "ekspr": "f(d[\"KURS\"].median(), 4)",
+     "skripsi": "0,0354",
+     "di_pdf": true
+    },
+    {
+     "label": "Perubahan kurs: maksimum",
+     "letak": "Tabel 4.3",
+     "ekspr": "f(d[\"KURS\"].max(), 4)",
+     "skripsi": "3,5083",
+     "di_pdf": true
+    }
+   ],
+   "lama": false
+  },
+  {
+   "id": "kuintil",
+   "judul": "Kuintil, korelasi, dan grafik bulanan",
+   "letak": "Tabel 4.4, Gambar 4.1, Gambar 4.2",
+   "awam": "Hari bursa dibagi lima kelompok sama besar menurut X1, lalu menurut X2. Jika X1 berpengaruh positif, rata-rata return naik dari K1 ke K5. Langkah ini juga menghitung korelasi sederhana dan menggambar rata-rata bulanan serta diagram pencar.",
+   "kode": "d[\"aY\"] = d.Y.abs()\nq1 = pd.qcut(d.X1, 5, labels=[\"K1\", \"K2\", \"K3\", \"K4\", \"K5\"])\nq2 = pd.qcut(d.X2, 5, labels=[\"K1\", \"K2\", \"K3\", \"K4\", \"K5\"])\nkx1 = d.groupby(q1, observed=True).agg(n=(\"Y\", \"size\"), Y_rata=(\"Y\", \"mean\"), hari_naik=(\"Y\", lambda s: 100 * (s > 0).mean()))\nkx2 = d.groupby(q2, observed=True).agg(n=(\"Y\", \"size\"), Y_rata=(\"Y\", \"mean\"), absY_rata=(\"aY\", \"mean\"))\nprint(\"Menurut X1:\\n\", kx1.round(3).to_string(), \"\\n\\nMenurut X2:\\n\", kx2.round(3).to_string())\nr_x1, r_x2 = d.X1.corr(d.Y), d.X2.corr(d.Y)\nprint(f\"\\nKorelasi X1 dan Y = {r_x1:.3f}; korelasi X2 dan Y = {r_x2:.3f}; rata-rata X2 = {100 * d.X2.mean():.1f}%\")\nm = d.set_index(\"date\").resample(\"ME\").agg(X1=(\"X1\", \"mean\"), X2=(\"X2\", \"mean\"))\nfig, (a1, a2) = plt.subplots(2, 1, figsize=(9, 4.2), sharex=True)\na1.bar(m.index, m.X1, width=22, color=[BIRU if v >= 0 else MERAH for v in m.X1]); a1.axhline(0, color=ABU, lw=0.6); a1.set_ylabel(\"rata-rata X1\")\na2.plot(m.index, 100 * m.X2, color=BIRU, marker=\"o\", ms=2); a2.set_ylabel(\"rata-rata X2 (%)\")\na1.set_title(\"Rata-rata bulanan X1 dan X2 (Gambar 4.1)\"); tampil(fig)\nfig, ax = plt.subplots(1, 2, figsize=(9, 3.2), sharey=True)\nfor a, v, r in [(ax[0], \"X1\", r_x1), (ax[1], \"X2\", r_x2)]:\n    a.scatter(d[v], d.Y, s=4, color=BIRU, alpha=0.35, lw=0); b = np.polyfit(d[v], d.Y, 1); xx = np.linspace(d[v].min(), d[v].max(), 50)\n    a.plot(xx, np.polyval(b, xx), color=MERAH); a.set_xlabel(v); a.set_title(f\"r = {r:.3f}\")\nax[0].set_ylabel(\"Y (%)\"); tampil(fig)",
+   "cek": [
+    {
+     "label": "Rata-rata Y, X1 kelompok K1",
+     "letak": "Tabel 4.4",
+     "ekspr": "f(kx1.Y_rata.iloc[0], 3)",
+     "skripsi": "−1,493",
+     "di_pdf": true
+    },
+    {
+     "label": "Rata-rata Y, X1 kelompok K2",
+     "letak": "Tabel 4.4",
+     "ekspr": "f(kx1.Y_rata.iloc[1], 3)",
+     "skripsi": "−0,558",
+     "di_pdf": true
+    },
+    {
+     "label": "Rata-rata Y, X1 kelompok K3",
+     "letak": "Tabel 4.4",
+     "ekspr": "f(kx1.Y_rata.iloc[2], 3)",
+     "skripsi": "−0,097",
+     "di_pdf": true
+    },
+    {
+     "label": "Rata-rata Y, X1 kelompok K4",
+     "letak": "Tabel 4.4",
+     "ekspr": "f(kx1.Y_rata.iloc[3], 3)",
+     "skripsi": "0,646",
+     "di_pdf": true
+    },
+    {
+     "label": "Rata-rata Y, X1 kelompok K5",
+     "letak": "Tabel 4.4",
+     "ekspr": "f(kx1.Y_rata.iloc[4], 3)",
+     "skripsi": "1,433",
+     "di_pdf": true
+    },
+    {
+     "label": "Rata-rata Y, X2 kelompok K1",
+     "letak": "Tabel 4.4",
+     "ekspr": "f(kx2.Y_rata.iloc[0], 3)",
+     "skripsi": "−0,153",
+     "di_pdf": true
+    },
+    {
+     "label": "Rata-rata Y, X2 kelompok K2",
+     "letak": "Tabel 4.4",
+     "ekspr": "f(kx2.Y_rata.iloc[1], 3)",
+     "skripsi": "0,074",
+     "di_pdf": true
+    },
+    {
+     "label": "Rata-rata Y, X2 kelompok K3",
+     "letak": "Tabel 4.4",
+     "ekspr": "f(kx2.Y_rata.iloc[2], 3)",
+     "skripsi": "−0,081",
+     "di_pdf": true
+    },
+    {
+     "label": "Rata-rata Y, X2 kelompok K4",
+     "letak": "Tabel 4.4",
+     "ekspr": "f(kx2.Y_rata.iloc[3], 3)",
+     "skripsi": "0,057",
+     "di_pdf": true
+    },
+    {
+     "label": "Rata-rata Y, X2 kelompok K5",
+     "letak": "Tabel 4.4",
+     "ekspr": "f(kx2.Y_rata.iloc[4], 3)",
+     "skripsi": "0,034",
+     "di_pdf": true
+    },
+    {
+     "label": "Hari naik, X1 kelompok K1 (%)",
+     "letak": "Tabel 4.4",
+     "ekspr": "f(kx1.hari_naik.iloc[0], 1)",
+     "skripsi": "10,3",
+     "di_pdf": true
+    },
+    {
+     "label": "Hari naik, X1 kelompok K2 (%)",
+     "letak": "Tabel 4.4",
+     "ekspr": "f(kx1.hari_naik.iloc[1], 1)",
+     "skripsi": "25,2",
+     "di_pdf": true
+    },
+    {
+     "label": "Hari naik, X1 kelompok K3 (%)",
+     "letak": "Tabel 4.4",
+     "ekspr": "f(kx1.hari_naik.iloc[2], 1)",
+     "skripsi": "36,4",
+     "di_pdf": true
+    },
+    {
+     "label": "Hari naik, X1 kelompok K4 (%)",
+     "letak": "Tabel 4.4",
+     "ekspr": "f(kx1.hari_naik.iloc[3], 1)",
+     "skripsi": "61,8",
+     "di_pdf": true
+    },
+    {
+     "label": "Hari naik, X1 kelompok K5 (%)",
+     "letak": "Tabel 4.4",
+     "ekspr": "f(kx1.hari_naik.iloc[4], 1)",
+     "skripsi": "86,4",
+     "di_pdf": true
+    },
+    {
+     "label": "Rata-rata |Y|, X2 kelompok K1",
+     "letak": "Tabel 4.4",
+     "ekspr": "f(kx2.absY_rata.iloc[0], 3)",
+     "skripsi": "1,745",
+     "di_pdf": true
+    },
+    {
+     "label": "Rata-rata |Y|, X2 kelompok K2",
+     "letak": "Tabel 4.4",
+     "ekspr": "f(kx2.absY_rata.iloc[1], 3)",
+     "skripsi": "1,294",
+     "di_pdf": true
+    },
+    {
+     "label": "Rata-rata |Y|, X2 kelompok K3",
+     "letak": "Tabel 4.4",
+     "ekspr": "f(kx2.absY_rata.iloc[2], 3)",
+     "skripsi": "1,293",
+     "di_pdf": true
+    },
+    {
+     "label": "Rata-rata |Y|, X2 kelompok K4",
+     "letak": "Tabel 4.4",
+     "ekspr": "f(kx2.absY_rata.iloc[3], 3)",
+     "skripsi": "0,975",
+     "di_pdf": true
+    },
+    {
+     "label": "Rata-rata |Y|, X2 kelompok K5",
+     "letak": "Tabel 4.4",
+     "ekspr": "f(kx2.absY_rata.iloc[4], 3)",
+     "skripsi": "0,877",
+     "di_pdf": true
+    },
+    {
+     "label": "Korelasi X1 dan Y",
+     "letak": "Subbab 4.2",
+     "ekspr": "f(r_x1, 3)",
+     "skripsi": "0,572",
+     "di_pdf": true
+    },
+    {
+     "label": "Korelasi X2 dan Y",
+     "letak": "Subbab 4.2",
+     "ekspr": "f(r_x2, 3)",
+     "skripsi": "0,045",
+     "di_pdf": true
+    }
+   ],
+   "lama": false
+  },
+  {
+   "id": "adf",
+   "judul": "Uji stasioneritas (Augmented Dickey-Fuller)",
+   "letak": "Tabel 4.5, subbab 4.3.1",
+   "awam": "Menguji apakah data stasioner. Sig. < 0,05 berarti stasioner. Log harga, log IHSG, dan log kurs tidak stasioner di level, tetapi stasioner setelah diselisihkan sekali, sehingga model memakai bentuk return.",
+   "kode": "from statsmodels.tsa.stattools import adfuller\nprint(f\"{'Variabel':<10}{'Statistik ADF':>15}{'Sig.':>11}{'Kritis 5%':>11}\")\nadf = {}\nfor v in [\"Y\", \"X1\", \"X2\", \"RM\", \"KURS\"]:\n    a = adfuller(d[v], autolag=\"AIC\"); adf[v] = a\n    print(f\"{v:<10}{a[0]:>15.3f}{fp(a[1]):>11}{a[4]['5%']:>11.3f}\")\n# data level asal: log harga BBCA (disesuaikan stock split lewat kumulatif return), log IHSG, log kurs\nlv = pd.DataFrame(dict(lbbca=np.log(d.close.iloc[0]) + np.cumsum(d.Y / 100), lihsg=np.log(d.ihsg), lkurs=np.log(d.jisdor)))\nadf_lv = {}\nprint(\"\\nData level dan selisih pertamanya:\")\nfor v in lv:\n    a, b = adfuller(lv[v], autolag=\"AIC\"), adfuller(lv[v].diff().dropna(), autolag=\"AIC\"); adf_lv[v] = (a, b)\n    print(f\"{v:<8} level: {a[0]:>8.3f} (Sig. {fp(a[1])})   selisih pertama: {b[0]:>8.3f} (Sig. {fp(b[1])})\")",
+   "cek": [
+    {
+     "label": "ADF Y",
+     "letak": "Tabel 4.5",
+     "ekspr": "f(adf[\"Y\"][0], 3)",
+     "skripsi": "−31,404",
+     "di_pdf": true
+    },
+    {
+     "label": "ADF X1",
+     "letak": "Tabel 4.5",
+     "ekspr": "f(adf[\"X1\"][0], 3)",
+     "skripsi": "−11,439",
+     "di_pdf": true
+    },
+    {
+     "label": "ADF X2",
+     "letak": "Tabel 4.5",
+     "ekspr": "f(adf[\"X2\"][0], 3)",
+     "skripsi": "−9,807",
+     "di_pdf": true
+    },
+    {
+     "label": "ADF RM",
+     "letak": "Tabel 4.5",
+     "ekspr": "f(adf[\"RM\"][0], 3)",
+     "skripsi": "−21,516",
+     "di_pdf": true
+    },
+    {
+     "label": "ADF KURS",
+     "letak": "Tabel 4.5",
+     "ekspr": "f(adf[\"KURS\"][0], 3)",
+     "skripsi": "−10,515",
+     "di_pdf": true
+    },
+    {
+     "label": "ADF log harga BBCA (level)",
+     "letak": "Tabel 4.5",
+     "ekspr": "f(adf_lv[\"lbbca\"][0][0], 3)",
+     "skripsi": "−1,246",
+     "di_pdf": true
+    },
+    {
+     "label": "Sig. log harga BBCA (level)",
+     "letak": "Tabel 4.5",
+     "ekspr": "fp(adf_lv[\"lbbca\"][0][1])",
+     "skripsi": "0,6535",
+     "di_pdf": true
+    },
+    {
+     "label": "ADF log harga BBCA (selisih)",
+     "letak": "Tabel 4.5",
+     "ekspr": "f(adf_lv[\"lbbca\"][1][0], 3)",
+     "skripsi": "−31,394",
+     "di_pdf": true
+    },
+    {
+     "label": "ADF log IHSG (level)",
+     "letak": "Tabel 4.5",
+     "ekspr": "f(adf_lv[\"lihsg\"][0][0], 3)",
+     "skripsi": "−1,526",
+     "di_pdf": true
+    },
+    {
+     "label": "Sig. log IHSG (level)",
+     "letak": "Tabel 4.5",
+     "ekspr": "fp(adf_lv[\"lihsg\"][0][1])",
+     "skripsi": "0,5204",
+     "di_pdf": true
+    },
+    {
+     "label": "ADF log kurs (level)",
+     "letak": "Tabel 4.5",
+     "ekspr": "f(adf_lv[\"lkurs\"][0][0], 3)",
+     "skripsi": "−1,489",
+     "di_pdf": true
+    },
+    {
+     "label": "Sig. log kurs (level)",
+     "letak": "Tabel 4.5",
+     "ekspr": "fp(adf_lv[\"lkurs\"][0][1])",
+     "skripsi": "0,5388",
+     "di_pdf": true
+    }
+   ],
+   "lama": false
+  },
+  {
+   "id": "johansen",
+   "judul": "Uji kointegrasi Johansen",
+   "letak": "Subbab 4.3.1",
+   "awam": "Menguji apakah log harga BBCA, log IHSG, dan log kurs memiliki hubungan jangka panjang. Trace di bawah nilai kritis berarti tidak ada kointegrasi, sehingga ECM tidak diperlukan.",
+   "kode": "from statsmodels.tsa.vector_ar.vecm import coint_johansen\njl = coint_johansen(lv, 0, 3)          # data level, konstanta, 3 lag selisih\nprint(\"Data level (log harga BBCA, log IHSG, log kurs):\")\nfor r in range(3):\n    print(f\"  r <= {r}: trace {jl.lr1[r]:7.2f} (kritis {jl.cvt[r, 1]:.2f})   max-eigen {jl.lr2[r]:7.2f} (kritis {jl.cvm[r, 1]:.2f})\")\njm = coint_johansen(d[[\"Y\", \"X1\", \"X2\", \"RM\", \"KURS\"]], 0, 5)   # variabel model, 5 lag (sama dengan VAR)\nprint(f\"\\nVariabel model: trace r <= 4 = {jm.lr1[-1]:.2f} (kritis {jm.cvt[-1, 1]:.2f}) -> rank penuh, semua stasioner\")",
+   "cek": [
+    {
+     "label": "Trace, r = 0 (data level)",
+     "letak": "Subbab 4.3.1",
+     "ekspr": "f(jl.lr1[0], 2)",
+     "skripsi": "13,42",
+     "di_pdf": true
+    },
+    {
+     "label": "Nilai kritis trace 5%",
+     "letak": "Subbab 4.3.1",
+     "ekspr": "f(jl.cvt[0, 1], 2)",
+     "skripsi": "29,80",
+     "di_pdf": true
+    },
+    {
+     "label": "Max-eigen, r = 0",
+     "letak": "Subbab 4.3.1",
+     "ekspr": "f(jl.lr2[0], 2)",
+     "skripsi": "6,04",
+     "di_pdf": true
+    },
+    {
+     "label": "Nilai kritis max-eigen 5%",
+     "letak": "Subbab 4.3.1",
+     "ekspr": "f(jl.cvm[0, 1], 2)",
+     "skripsi": "21,13",
+     "di_pdf": true
+    },
+    {
+     "label": "Trace r ≤ 4 (variabel model)",
+     "letak": "Subbab 4.3.1",
+     "ekspr": "f(jm.lr1[-1], 2)",
+     "skripsi": "99,97",
+     "di_pdf": true
+    }
+   ],
+   "lama": false
+  },
+  {
+   "id": "ols",
+   "judul": "Regresi linear berganda (OLS)",
+   "letak": "Persamaan 4.1, Tabel 4.7",
+   "awam": "Estimasi model Y = β0 + β1X1 + β2X2 + β3RM + β4KURS. Koefisien dihitung dengan rumus b = (XᵀX)⁻¹Xᵀy dan dibandingkan dengan hasil statsmodels. R² juga dihitung dari jumlah kuadrat residual dan jumlah kuadrat total.",
+   "kode": "f_model = \"Y ~ X1 + X2 + RM + KURS\"\nols = smf.ols(f_model, data=d).fit()\nX = sm.add_constant(d[[\"X1\", \"X2\", \"RM\", \"KURS\"]]); y = d.Y.values\nb_manual = np.linalg.inv(X.T.values @ X.values) @ X.T.values @ y        # b = (X'X)^-1 X'y\nprint(pd.DataFrame({\"b manual\": b_manual, \"b statsmodels\": ols.params.values, \"galat baku\": ols.bse.values,\n                    \"t\": ols.tvalues.values, \"Sig.\": [fp(p) for p in ols.pvalues]}, index=X.columns).round(4).to_string())\n# R kuadrat manual: 1 - jumlah kuadrat residual / jumlah kuadrat total\nSSR = np.sum(ols.resid ** 2); SST = np.sum((y - y.mean()) ** 2)\nn, k = len(y), 4\nprint(f\"\\nR²  = 1 − {SSR:.2f} / {SST:.2f} = {1 - SSR / SST:.4f}\")\nprint(f\"R² disesuaikan = 1 − (1 − R²)(n − 1)/(n − k − 1) = {1 - (1 - ols.rsquared) * (n - 1) / (n - k - 1):.4f}\")\nprint(f\"F = {ols.fvalue:.2f} (Sig. {fp(ols.f_pvalue)})\")\nprint(f\"\\nŶ = {ols.params['Intercept']:.3f} + {ols.params['X1']:.3f} X1 − {-ols.params['X2']:.3f} X2 + {ols.params['RM']:.3f} RM + {ols.params['KURS']:.3f} KURS\")",
+   "cek": [
+    {
+     "label": "Koefisien Intercept",
+     "letak": "Tabel 4.7",
+     "ekspr": "f(ols.params[\"Intercept\"], 4)",
+     "skripsi": "0,4198",
+     "di_pdf": true
+    },
+    {
+     "label": "Koefisien X1",
+     "letak": "Tabel 4.7",
+     "ekspr": "f(ols.params[\"X1\"], 4)",
+     "skripsi": "3,1548",
+     "di_pdf": true
+    },
+    {
+     "label": "Koefisien X2",
+     "letak": "Tabel 4.7",
+     "ekspr": "f(ols.params[\"X2\"], 4)",
+     "skripsi": "−0,5812",
+     "di_pdf": true
+    },
+    {
+     "label": "Koefisien RM",
+     "letak": "Tabel 4.7",
+     "ekspr": "f(ols.params[\"RM\"], 4)",
+     "skripsi": "0,8583",
+     "di_pdf": true
+    },
+    {
+     "label": "Koefisien KURS",
+     "letak": "Tabel 4.7",
+     "ekspr": "f(ols.params[\"KURS\"], 4)",
+     "skripsi": "0,0555",
+     "di_pdf": true
+    },
+    {
+     "label": "Galat baku biasa X1",
+     "letak": "Tabel 4.7",
+     "ekspr": "f(ols.bse[\"X1\"], 4)",
+     "skripsi": "0,1240",
+     "di_pdf": true
+    },
+    {
+     "label": "Galat baku biasa X2",
+     "letak": "Tabel 4.7",
+     "ekspr": "f(ols.bse[\"X2\"], 4)",
+     "skripsi": "0,2840",
+     "di_pdf": true
+    },
+    {
+     "label": "R²",
+     "letak": "Tabel 4.7",
+     "ekspr": "f(ols.rsquared, 4)",
+     "skripsi": "0,6301",
+     "di_pdf": true
+    },
+    {
+     "label": "R² disesuaikan",
+     "letak": "Tabel 4.7",
+     "ekspr": "f(ols.rsquared_adj, 4)",
+     "skripsi": "0,6292",
+     "di_pdf": true
+    },
+    {
+     "label": "F (OLS)",
+     "letak": "Tabel 4.7",
+     "ekspr": "f(ols.fvalue, 2)",
+     "skripsi": "700,45",
+     "di_pdf": true
+    }
+   ],
+   "lama": false
+  },
+  {
+   "id": "normalitas",
+   "judul": "Uji normalitas residual",
+   "letak": "Tabel 4.6, subbab 4.3.2",
+   "awam": "Menguji apakah residual berdistribusi normal dengan Jarque-Bera dan Kolmogorov-Smirnov. Sig. < 0,05 berarti tidak normal.",
+   "kode": "from statsmodels.stats.stattools import jarque_bera\ne = ols.resid\njb, jb_p, skew, kurt = jarque_bera(e)\nz = (e - e.mean()) / e.std()\nks, ks_p = stats.kstest(z, \"norm\")\nn = len(e)\nprint(f\"JB manual = (n/6) × [S² + (K − 3)²/4] = ({n}/6) × [{skew:.4f}² + ({kurt:.4f} − 3)²/4] = {(n / 6) * (skew**2 + (kurt - 3)**2 / 4):.2f}\")\nprint(f\"Jarque-Bera = {jb:.2f}  Sig. {fp(jb_p)}\")\nprint(f\"Kolmogorov-Smirnov = {ks:.4f}  Sig. {fp(ks_p)}\")\nprint(f\"Kemencengan = {skew:.3f}, keruncingan = {kurt:.2f} (normal: 0 dan 3)\")\nfig, ax = plt.subplots(1, 2, figsize=(9, 3.4))\nax[0].hist(e, bins=70, density=True, color=BIRU, alpha=0.75, edgecolor=\"white\", lw=0.3)\nxs = np.linspace(e.min(), e.max(), 300); ax[0].plot(xs, stats.norm.pdf(xs, 0, e.std()), color=MERAH, lw=1.6, label=\"kurva normal\")\nax[0].set_title(\"Histogram residual dan kurva lonceng\"); ax[0].set_yticks([]); ax[0].legend(frameon=False)\n(osm, osr), (sl, ic, _) = stats.probplot(e, dist=\"norm\")\nax[1].scatter(osm, osr, s=4, color=BIRU, alpha=0.6); ax[1].plot(osm, sl * osm + ic, color=MERAH, lw=1.3)\nax[1].set_title(\"Q-Q plot residual\"); ax[1].set_xlabel(\"kuantil normal\"); ax[1].set_ylabel(\"kuantil residual\")\ntampil(fig)",
+   "cek": [
+    {
+     "label": "Jarque-Bera",
+     "letak": "Tabel 4.6",
+     "ekspr": "f(jb, 2)",
+     "skripsi": "1.308,23",
+     "di_pdf": true
+    },
+    {
+     "label": "Kolmogorov-Smirnov",
+     "letak": "Tabel 4.6",
+     "ekspr": "f(ks, 4)",
+     "skripsi": "0,0524",
+     "di_pdf": true
+    },
+    {
+     "label": "Sig. Kolmogorov-Smirnov",
+     "letak": "Tabel 4.6",
+     "ekspr": "fp(ks_p)",
+     "skripsi": "0,0002",
+     "di_pdf": true
+    },
+    {
+     "label": "Keruncingan residual",
+     "letak": "Subbab 4.3.2",
+     "ekspr": "f(kurt, 2)",
+     "skripsi": "7,06",
+     "di_pdf": true
+    }
+   ],
+   "lama": false
+  },
+  {
+   "id": "vif",
+   "judul": "Uji multikolinearitas (VIF)",
+   "letak": "Tabel 4.6",
+   "awam": "VIF = 1/(1 − R²ⱼ), dengan R²ⱼ dari regresi satu variabel bebas terhadap variabel bebas lainnya. VIF < 10 berarti tidak ada multikolinearitas.",
+   "kode": "from statsmodels.stats.outliers_influence import variance_inflation_factor\nvif = {c: variance_inflation_factor(X.values, i) for i, c in enumerate(X.columns) if c != \"const\"}\nfor c in [\"X1\", \"X2\", \"RM\", \"KURS\"]:\n    lain = [v for v in [\"X1\", \"X2\", \"RM\", \"KURS\"] if v != c]\n    r2j = smf.ols(f\"{c} ~ {' + '.join(lain)}\", data=d).fit().rsquared\n    print(f\"VIF {c:<5} = 1 / (1 − {r2j:.4f}) = {1 / (1 - r2j):.3f}   (statsmodels: {vif[c]:.3f})\")\nkor = d[[\"X1\", \"X2\"]].corr().iloc[0, 1]\nprint(f\"\\nKorelasi X1 dan X2 = {kor:.3f}\")",
+   "cek": [
+    {
+     "label": "VIF X1",
+     "letak": "Tabel 4.6",
+     "ekspr": "f(vif[\"X1\"], 3)",
+     "skripsi": "1,116",
+     "di_pdf": true
+    },
+    {
+     "label": "VIF X2",
+     "letak": "Tabel 4.6",
+     "ekspr": "f(vif[\"X2\"], 3)",
+     "skripsi": "1,017",
+     "di_pdf": true
+    },
+    {
+     "label": "VIF RM",
+     "letak": "Tabel 4.6",
+     "ekspr": "f(vif[\"RM\"], 3)",
+     "skripsi": "1,188",
+     "di_pdf": true
+    },
+    {
+     "label": "VIF KURS",
+     "letak": "Tabel 4.6",
+     "ekspr": "f(vif[\"KURS\"], 3)",
+     "skripsi": "1,098",
+     "di_pdf": true
+    },
+    {
+     "label": "Korelasi X1–X2",
+     "letak": "Subbab 4.3.2",
+     "ekspr": "f(kor, 3)",
+     "skripsi": "0,128",
+     "di_pdf": true
+    }
+   ],
+   "lama": false
+  },
+  {
+   "id": "hetero",
+   "judul": "Uji heteroskedastisitas",
+   "letak": "Tabel 4.6",
+   "awam": "Menguji apakah varians residual konstan. Sig. < 0,05 berarti terdapat heteroskedastisitas.",
+   "kode": "from statsmodels.stats.diagnostic import het_breuschpagan, het_white\nbp = het_breuschpagan(ols.resid, X, robust=True)\nwh = het_white(ols.resid, X)\nprint(f\"Breusch-Pagan (Koenker) = {bp[0]:.2f}  Sig. {fp(bp[1])}\")\nprint(f\"White                   = {wh[0]:.2f}  Sig. {fp(wh[1])}\")",
+   "cek": [
+    {
+     "label": "Breusch-Pagan",
+     "letak": "Tabel 4.6",
+     "ekspr": "f(bp[0], 2)",
+     "skripsi": "25,39",
+     "di_pdf": true
+    },
+    {
+     "label": "White",
+     "letak": "Tabel 4.6",
+     "ekspr": "f(wh[0], 2)",
+     "skripsi": "250,57",
+     "di_pdf": true
+    }
+   ],
+   "lama": false
+  },
+  {
+   "id": "autokorelasi",
+   "judul": "Uji autokorelasi",
+   "letak": "Tabel 4.6",
+   "awam": "Durbin-Watson menguji autokorelasi lag 1 (ideal mendekati 2). Breusch-Godfrey menguji sampai 5 lag; Sig. < 0,05 berarti terdapat autokorelasi.",
+   "kode": "from statsmodels.stats.stattools import durbin_watson\ne = ols.resid.values\ndw = durbin_watson(e)\nprint(f\"Durbin-Watson manual = Σ(eₜ − eₜ₋₁)² / Σeₜ² = {np.sum(np.diff(e)**2):.2f} / {np.sum(e**2):.2f} = {dw:.3f}\")\n# Breusch-Godfrey: residual diregresikan pada variabel bebas dan 5 residual sebelumnya; LM = n × R² regresi bantu\nlag5 = np.column_stack([np.r_[np.zeros(j), e[:-j]] for j in range(1, 6)])\nbantu = sm.OLS(e, np.column_stack([X.values, lag5])).fit()\nbg = (len(e) * bantu.rsquared, stats.chi2.sf(len(e) * bantu.rsquared, 5))\nprint(f\"Breusch-Godfrey (5 lag) = {len(e)} × {bantu.rsquared:.5f} = {bg[0]:.2f}  Sig. {fp(bg[1])}\")\n# catatan: fungsi acorr_breusch_godfrey di statsmodels 0.14 (versi peramban) menambahkan konstanta dua kali\n# sehingga hasilnya sedikit berbeda (22,49); skripsi memakai statsmodels 0.15 yang sudah memperbaikinya.",
+   "cek": [
+    {
+     "label": "Durbin-Watson",
+     "letak": "Tabel 4.6",
+     "ekspr": "f(dw, 3)",
+     "skripsi": "2,011",
+     "di_pdf": true
+    },
+    {
+     "label": "Breusch-Godfrey",
+     "letak": "Tabel 4.6",
+     "ekspr": "f(bg[0], 2)",
+     "skripsi": "22,57",
+     "di_pdf": true
+    }
+   ],
+   "lama": false
+  },
+  {
+   "id": "neweywest",
+   "judul": "Galat baku Newey-West",
+   "letak": "Persamaan 3.5, Tabel 4.7",
+   "awam": "Galat baku dikoreksi untuk heteroskedastisitas dan autokorelasi. Koefisien tidak berubah. Lag L = ⌊4(n/100)^(2/9)⌋. Matriks kovarians juga dihitung manual dengan bobot Bartlett.",
+   "kode": "L = int(np.floor(4 * (len(d) / 100) ** (2 / 9)))\nprint(f\"L = ⌊4 × ({len(d)}/100)^(2/9)⌋ = ⌊{4 * (len(d) / 100) ** (2 / 9):.3f}⌋ = {L}\")\nhac = smf.ols(f_model, data=d).fit(cov_type=\"HAC\", cov_kwds=dict(maxlags=L), use_t=True)\n# hitungan manual: V = (X'X)^-1 S (X'X)^-1, S = Σ uₜuₜ' + Σ bobot Bartlett × (Γ + Γ')\nXv = X.values; u = Xv * ols.resid.values[:, None]\nS = u.T @ u\nfor j in range(1, L + 1):\n    G = u[j:].T @ u[:-j]; S += (1 - j / (L + 1)) * (G + G.T)\nBi = np.linalg.inv(Xv.T @ Xv); se_manual = np.sqrt(np.diag(Bi @ S @ Bi))\ntk = stats.t.ppf(0.975, hac.df_resid)\nci = pd.DataFrame({\"b\": hac.params, \"SE manual\": se_manual, \"SE Newey-West\": hac.bse, \"t\": hac.tvalues,\n                   \"CI 95% bawah\": hac.params - tk * hac.bse, \"CI 95% atas\": hac.params + tk * hac.bse})\nprint(ci.round(4).to_string())",
+   "cek": [
+    {
+     "label": "Lag Newey-West",
+     "letak": "Tabel 4.7",
+     "ekspr": "str(L)",
+     "skripsi": "7",
+     "di_pdf": true
+    },
+    {
+     "label": "Galat baku Newey-West X1",
+     "letak": "Tabel 4.7",
+     "ekspr": "f(hac.bse[\"X1\"], 4)",
+     "skripsi": "0,1660",
+     "di_pdf": true
+    },
+    {
+     "label": "Galat baku Newey-West X2",
+     "letak": "Tabel 4.7",
+     "ekspr": "f(hac.bse[\"X2\"], 4)",
+     "skripsi": "0,3039",
+     "di_pdf": true
+    },
+    {
+     "label": "Galat baku Newey-West RM",
+     "letak": "Tabel 4.7",
+     "ekspr": "f(hac.bse[\"RM\"], 4)",
+     "skripsi": "0,0563",
+     "di_pdf": true
+    },
+    {
+     "label": "Galat baku Newey-West KURS",
+     "letak": "Tabel 4.7",
+     "ekspr": "f(hac.bse[\"KURS\"], 4)",
+     "skripsi": "0,0908",
+     "di_pdf": true
+    },
+    {
+     "label": "t Newey-West X1",
+     "letak": "Tabel 4.7",
+     "ekspr": "f(hac.tvalues[\"X1\"], 3)",
+     "skripsi": "19,005",
+     "di_pdf": true
+    },
+    {
+     "label": "t Newey-West X2",
+     "letak": "Tabel 4.7",
+     "ekspr": "f(hac.tvalues[\"X2\"], 3)",
+     "skripsi": "−1,912",
+     "di_pdf": true
+    },
+    {
+     "label": "t Newey-West RM",
+     "letak": "Tabel 4.7",
+     "ekspr": "f(hac.tvalues[\"RM\"], 3)",
+     "skripsi": "15,247",
+     "di_pdf": true
+    },
+    {
+     "label": "t Newey-West KURS",
+     "letak": "Tabel 4.7",
+     "ekspr": "f(hac.tvalues[\"KURS\"], 3)",
+     "skripsi": "0,612",
+     "di_pdf": true
+    },
+    {
+     "label": "CI 95% X1 bawah",
+     "letak": "Tabel 4.7",
+     "ekspr": "f(ci.loc[\"X1\", \"CI 95% bawah\"], 3)",
+     "skripsi": "2,829",
+     "di_pdf": true
+    },
+    {
+     "label": "CI 95% X1 atas",
+     "letak": "Tabel 4.7",
+     "ekspr": "f(ci.loc[\"X1\", \"CI 95% atas\"], 3)",
+     "skripsi": "3,480",
+     "di_pdf": true
+    },
+    {
+     "label": "CI 95% X2 bawah",
+     "letak": "Tabel 4.7",
+     "ekspr": "f(ci.loc[\"X2\", \"CI 95% bawah\"], 3)",
+     "skripsi": "−1,177",
+     "di_pdf": true
+    },
+    {
+     "label": "CI 95% X2 atas",
+     "letak": "Tabel 4.7",
+     "ekspr": "f(ci.loc[\"X2\", \"CI 95% atas\"], 3)",
+     "skripsi": "0,015",
+     "di_pdf": true
+    }
+   ],
+   "lama": false
+  },
+  {
+   "id": "ujit",
+   "judul": "Uji t: H1 dan H2",
+   "letak": "Tabel 4.8",
+   "awam": "H1 dan H2 berarah positif sehingga diuji satu sisi kanan dengan galat baku Newey-West. Hipotesis diterima jika t hitung > t kritis.",
+   "kode": "df_r = hac.df_resid\nt_kritis = stats.t.ppf(0.95, df_r)\np1 = {k: stats.t.sf(hac.tvalues[k], df_r) for k in [\"X1\", \"X2\"]}          # Ha: beta > 0\nfor k, h in [(\"X1\", \"H1\"), (\"X2\", \"H2\")]:\n    t = hac.tvalues[k]\n    print(f\"{h}: t = {t:.3f}, t kritis = {t_kritis:.3f}, Sig. satu sisi = {fp(p1[k])} -> {'diterima' if t > t_kritis else 'ditolak'}\")\np2_x2 = 2 * stats.t.sf(abs(hac.tvalues[\"X2\"]), df_r)\nprint(f\"\\nX2 diuji dua sisi: Sig. = {p2_x2:.4f} (juga tidak signifikan)\")\nfig, ax = plt.subplots(figsize=(8, 2.8))\nxs = np.linspace(-4, 21, 800); ax.plot(xs, stats.t.pdf(xs, df_r), color=ABU)\nax.fill_between(xs[xs >= t_kritis], stats.t.pdf(xs[xs >= t_kritis], df_r), color=MERAH, alpha=0.3, label=\"daerah tolak H0 (5%)\")\nfor k, c in [(\"X1\", BIRU), (\"X2\", MERAH)]:\n    ax.axvline(hac.tvalues[k], color=c, lw=1.5); ax.text(hac.tvalues[k], 0.36, f\" t {k} = {hac.tvalues[k]:.2f}\", color=c, fontsize=8)\nax.axvline(t_kritis, color=\"k\", ls=\"--\", lw=0.8); ax.set_yticks([]); ax.legend(frameon=False, loc=\"upper center\")\nax.set_title(f\"Kurva t (df = {df_r:.0f}) dan posisi t hitung\"); tampil(fig)",
+   "cek": [
+    {
+     "label": "t hitung X1 (H1)",
+     "letak": "Tabel 4.8",
+     "ekspr": "f(hac.tvalues[\"X1\"], 3)",
+     "skripsi": "19,005",
+     "di_pdf": true
+    },
+    {
+     "label": "t hitung X2 (H2)",
+     "letak": "Tabel 4.8",
+     "ekspr": "f(hac.tvalues[\"X2\"], 3)",
+     "skripsi": "−1,912",
+     "di_pdf": true
+    },
+    {
+     "label": "t kritis satu sisi",
+     "letak": "Tabel 4.8",
+     "ekspr": "f(t_kritis, 3)",
+     "skripsi": "1,646",
+     "di_pdf": true
+    },
+    {
+     "label": "Sig. satu sisi X1",
+     "letak": "Tabel 4.8",
+     "ekspr": "fp(p1[\"X1\"])",
+     "skripsi": "<0,0001",
+     "di_pdf": true
+    },
+    {
+     "label": "Sig. satu sisi X2",
+     "letak": "Tabel 4.8",
+     "ekspr": "fp(p1[\"X2\"])",
+     "skripsi": "0,9720",
+     "di_pdf": true
+    },
+    {
+     "label": "Sig. dua sisi X2",
+     "letak": "Subbab 4.3.3",
+     "ekspr": "f(p2_x2, 4)",
+     "skripsi": "0,0560",
+     "di_pdf": true
+    }
+   ],
+   "lama": false
+  },
+  {
+   "id": "ujif",
+   "judul": "Uji F: H3 dan kelayakan model",
+   "letak": "Tabel 4.7 dan 4.8",
+   "awam": "H3 menguji X1 dan X2 secara bersama dengan uji Wald (galat baku Newey-West). Uji F kelayakan model menguji keempat variabel bebas.",
+   "kode": "wald = hac.wald_test(\"X1 = 0, X2 = 0\", scalar=True, use_f=True)\nF_h3, p_h3 = float(wald.statistic), float(wald.pvalue)\nF_kritis = stats.f.ppf(0.95, 2, hac.df_resid)\nprint(f\"H3 (Wald, Newey-West): F = {F_h3:.2f}, F kritis = {F_kritis:.2f}, Sig. {fp(p_h3)}\")\nprint(f\"Kelayakan model (Newey-West): F = {hac.fvalue:.2f}, Sig. {fp(hac.f_pvalue)}\")\nfig, ax = plt.subplots(figsize=(8, 2.6))\nxs = np.linspace(0, 8, 400); ax.plot(xs, stats.f.pdf(xs, 2, hac.df_resid), color=ABU)\nax.fill_between(xs[xs >= F_kritis], stats.f.pdf(xs[xs >= F_kritis], 2, hac.df_resid), color=MERAH, alpha=0.3)\nax.axvline(F_kritis, color=\"k\", ls=\"--\", lw=0.8); ax.text(F_kritis, 0.8, f\" F kritis {F_kritis:.2f}\", fontsize=8)\nax.annotate(f\"F hitung H3 = {F_h3:.1f} (jauh di kanan →)\", xy=(7.9, 0.15), ha=\"right\", color=BIRU)\nax.set_yticks([]); ax.set_title(\"Kurva F(2; 1.645)\"); tampil(fig)",
+   "cek": [
+    {
+     "label": "F H3 (Wald)",
+     "letak": "Tabel 4.8",
+     "ekspr": "f(F_h3, 2)",
+     "skripsi": "192,97",
+     "di_pdf": true
+    },
+    {
+     "label": "F kritis",
+     "letak": "Tabel 4.8",
+     "ekspr": "f(F_kritis, 2)",
+     "skripsi": "3,00",
+     "di_pdf": true
+    },
+    {
+     "label": "F kelayakan (Newey-West)",
+     "letak": "Tabel 4.7",
+     "ekspr": "f(hac.fvalue, 2)",
+     "skripsi": "226,06",
+     "di_pdf": true
+    }
+   ],
+   "lama": false
+  },
+  {
+   "id": "r2",
+   "judul": "Koefisien determinasi dan sumbangan X1, X2",
+   "letak": "Subbab 4.3.4",
+   "awam": "R² disesuaikan dan sumbangan X1 dan X2, yaitu selisih R² model lengkap dengan model yang hanya memuat RM dan KURS.",
+   "kode": "r2_kontrol = smf.ols(\"Y ~ RM + KURS\", data=d).fit().rsquared\nz = d[[\"Y\", \"X1\", \"X2\", \"RM\", \"KURS\"]].apply(lambda s: (s - s.mean()) / s.std())\nbeta_std = smf.ols(f_model, data=z).fit().params.drop(\"Intercept\")\nprint(f\"R² model lengkap      = {ols.rsquared:.4f}\")\nprint(f\"R² disesuaikan        = {ols.rsquared_adj:.4f}  ({100 * ols.rsquared_adj:.1f} persen)\")\nprint(f\"R² hanya RM dan KURS  = {r2_kontrol:.4f}\")\nprint(f\"Tambahan R² dari X1 dan X2 = {ols.rsquared - r2_kontrol:.4f}\")\nprint(\"\\nKoefisien terstandar (beta):\\n\", beta_std.round(3).to_string())",
+   "cek": [
+    {
+     "label": "R² disesuaikan (persen)",
+     "letak": "Subbab 4.3.4",
+     "ekspr": "f(100 * ols.rsquared_adj, 1)",
+     "skripsi": "62,9",
+     "di_pdf": true
+    },
+    {
+     "label": "R² hanya RM dan KURS",
+     "letak": "Tabel 4.11",
+     "ekspr": "f(r2_kontrol, 3)",
+     "skripsi": "0,484",
+     "di_pdf": true
+    },
+    {
+     "label": "Tambahan R² dari X1, X2",
+     "letak": "Tabel 4.11",
+     "ekspr": "f(ols.rsquared - r2_kontrol, 3)",
+     "skripsi": "0,146",
+     "di_pdf": true
+    }
+   ],
+   "lama": false
+  },
+  {
+   "id": "ketahanan",
+   "judul": "Analisis ketahanan",
+   "letak": "Tabel 4.9",
+   "awam": "Model utama diestimasi ulang dengan spesifikasi lain: per subperiode, tanpa hari ekstrem, data mingguan, tanpa salah satu variabel, beli dan jual dipisah, interaksi periode, dan X1 hari sebelumnya.",
+   "kode": "def nw(rumus, data, lag=L):\n    return smf.ols(rumus, data=data).fit(cov_type=\"HAC\", cov_kwds=dict(maxlags=lag), use_t=True)\nhasil = {}\nper = {\"sub1\": (None, \"2022-06-27\"), \"sub2\": (\"2022-06-27\", \"2025-08-25\"), \"sub3\": (\"2025-08-25\", None)}\nfor nm, (a, b) in per.items():\n    s = d.copy()\n    if a: s = s[s.date >= a]\n    if b: s = s[s.date < b]\n    hasil[nm] = nw(f_model, s)\nhasil[\"apr2021\"] = nw(f_model, d[d.date >= \"2021-04-05\"])\nhasil[\"ekstrem\"] = nw(f_model, d[d.Y.abs() <= 5])\nw = d.set_index(\"date\").groupby(pd.Grouper(freq=\"W-FRI\")).agg(Y=(\"Y\", \"sum\"), fb=(\"fb\", \"sum\"), fs=(\"fs\", \"sum\"), vol=(\"vol\", \"sum\"),\n                                                              RM=(\"RM\", \"sum\"), KURS=(\"KURS\", \"sum\")).dropna()\nw = w[w.vol > 0]; w[\"X1\"] = (w.fb - w.fs) / (w.fb + w.fs); w[\"X2\"] = (w.fb + w.fs) / (2 * w.vol)\nhasil[\"mingguan\"] = nw(f_model, w, 4)\nhasil[\"hanyaX1\"] = nw(\"Y ~ X1 + RM + KURS\", d); hasil[\"hanyaX2\"] = nw(\"Y ~ X2 + RM + KURS\", d)\nd[\"X1_pos\"] = d.X1.clip(lower=0); d[\"X1_neg\"] = d.X1.clip(upper=0)\nhasil[\"asimetri\"] = nw(\"Y ~ X1_pos + X1_neg + X2 + RM + KURS\", d)\nd[\"D_tutup\"] = ((d.date >= \"2022-06-27\") & (d.date < \"2025-08-25\")).astype(int); d[\"D_buka\"] = (d.date >= \"2025-08-25\").astype(int)\nhasil[\"rezim\"] = nw(\"Y ~ X1 + X1:D_tutup + X1:D_buka + X2 + X2:D_tutup + X2:D_buka + D_tutup + D_buka + RM + KURS\", d)\nfor nm, tg in [(\"msci1\", \"2026-01-28\"), (\"msci2\", \"2026-10-16\")]:\n    d[\"D_msci\"] = (d.date >= tg).astype(int)\n    hasil[nm] = nw(\"Y ~ X1 + X1:D_msci + X2 + X2:D_msci + D_msci + RM + KURS\", d)\ndl = d.dropna(subset=[\"X1_l1\"])\nhasil[\"lag1\"] = nw(\"Y ~ X1_l1\", dl)\nfor nm, m in hasil.items():\n    x1 = [k for k in m.params.index if k.startswith(\"X1\")][:2]\n    print(f\"{nm:<9} n={int(m.nobs):>5}  \" + \"  \".join(f\"{k}={m.params[k]:.3f} (Sig. {fp(m.pvalues[k])})\" for k in x1) + f\"  R²={m.rsquared:.3f}\")\nfrom statsmodels.tsa.api import VAR\nv2 = VAR(d[[\"Y\", \"X1\"]]); lag_g = max(1, int(v2.select_order(10).aic)); fv = v2.fit(lag_g)\ng1, g2 = fv.test_causality(\"Y\", [\"X1\"], kind=\"f\"), fv.test_causality(\"X1\", [\"Y\"], kind=\"f\")\nprint(f\"\\nGranger ({lag_g} lag): X1 → Y F = {g1.test_statistic:.3f} Sig. {fp(g1.pvalue)};  Y → X1 F = {g2.test_statistic:.3f} Sig. {fp(g2.pvalue)}\")",
+   "cek": [
+    {
+     "label": "X1 subperiode 1 (2020–Jun 2022)",
+     "letak": "Tabel 4.9",
+     "ekspr": "f(hasil[\"sub1\"].params[\"X1\"], 3)",
+     "skripsi": "2,763",
+     "di_pdf": true
+    },
+    {
+     "label": "X1 subperiode 2 (Jun 2022–Agu 2025)",
+     "letak": "Tabel 4.9",
+     "ekspr": "f(hasil[\"sub2\"].params[\"X1\"], 3)",
+     "skripsi": "3,001",
+     "di_pdf": true
+    },
+    {
+     "label": "X1 subperiode 3 (sejak Agu 2025)",
+     "letak": "Tabel 4.9",
+     "ekspr": "f(hasil[\"sub3\"].params[\"X1\"], 3)",
+     "skripsi": "5,000",
+     "di_pdf": true
+    },
+    {
+     "label": "X1 sejak 5 Apr 2021",
+     "letak": "Tabel 4.9",
+     "ekspr": "f(hasil[\"apr2021\"].params[\"X1\"], 3)",
+     "skripsi": "3,220",
+     "di_pdf": true
+    },
+    {
+     "label": "X1 tanpa hari ekstrem",
+     "letak": "Tabel 4.9",
+     "ekspr": "f(hasil[\"ekstrem\"].params[\"X1\"], 3)",
+     "skripsi": "3,143",
+     "di_pdf": true
+    },
+    {
+     "label": "n data mingguan",
+     "letak": "Tabel 4.9",
+     "ekspr": "f(hasil[\"mingguan\"].nobs, 0)",
+     "skripsi": "356",
+     "di_pdf": true
+    },
+    {
+     "label": "X1 data mingguan",
+     "letak": "Tabel 4.9",
+     "ekspr": "f(hasil[\"mingguan\"].params[\"X1\"], 3)",
+     "skripsi": "8,211",
+     "di_pdf": true
+    },
+    {
+     "label": "X1 tanpa X2",
+     "letak": "Tabel 4.9",
+     "ekspr": "f(hasil[\"hanyaX1\"].params[\"X1\"], 3)",
+     "skripsi": "3,124",
+     "di_pdf": true
+    },
+    {
+     "label": "X2 tanpa X1",
+     "letak": "Tabel 4.9",
+     "ekspr": "f(hasil[\"hanyaX2\"].params[\"X2\"], 3)",
+     "skripsi": "0,297",
+     "di_pdf": true
+    },
+    {
+     "label": "X1 positif (asimetri)",
+     "letak": "Tabel 4.9",
+     "ekspr": "f(hasil[\"asimetri\"].params[\"X1_pos\"], 3)",
+     "skripsi": "2,961",
+     "di_pdf": true
+    },
+    {
+     "label": "X1 negatif (asimetri)",
+     "letak": "Tabel 4.9",
+     "ekspr": "f(hasil[\"asimetri\"].params[\"X1_neg\"], 3)",
+     "skripsi": "3,338",
+     "di_pdf": true
+    },
+    {
+     "label": "X1 × domisili ditutup",
+     "letak": "Tabel 4.9",
+     "ekspr": "f(hasil[\"rezim\"].params[\"X1:D_tutup\"], 3)",
+     "skripsi": "−0,135",
+     "di_pdf": true
+    },
+    {
+     "label": "X1 × sejak 25 Agu 2025",
+     "letak": "Tabel 4.9",
+     "ekspr": "f(hasil[\"rezim\"].params[\"X1:D_buka\"], 3)",
+     "skripsi": "1,976",
+     "di_pdf": true
+    },
+    {
+     "label": "X1 × sejak 28 Jan 2026 (MSCI)",
+     "letak": "Tabel 4.9",
+     "ekspr": "f(hasil[\"msci1\"].params[\"X1:D_msci\"], 3)",
+     "skripsi": "2,296",
+     "di_pdf": true
+    },
+    {
+     "label": "X1 × sejak 16 Okt 2026 (MSCI)",
+     "letak": "Tabel 4.9",
+     "ekspr": "f(hasil[\"msci2\"].params[\"X1:D_msci\"], 3)",
+     "skripsi": "6,250",
+     "di_pdf": true
+    },
+    {
+     "label": "X1 hari sebelumnya (prediktif)",
+     "letak": "Tabel 4.9",
+     "ekspr": "f(hasil[\"lag1\"].params[\"X1_l1\"], 3)",
+     "skripsi": "−0,158",
+     "di_pdf": true
+    },
+    {
+     "label": "Granger X1 → Y: F",
+     "letak": "Tabel 4.9",
+     "ekspr": "f(g1.test_statistic, 3)",
+     "skripsi": "1,502",
+     "di_pdf": true
+    },
+    {
+     "label": "Granger X1 → Y: Sig.",
+     "letak": "Tabel 4.9",
+     "ekspr": "fp(g1.pvalue)",
+     "skripsi": "0,1987",
+     "di_pdf": true
+    },
+    {
+     "label": "Granger Y → X1: F",
+     "letak": "Tabel 4.9",
+     "ekspr": "f(g2.test_statistic, 3)",
+     "skripsi": "0,665",
+     "di_pdf": true
+    },
+    {
+     "label": "Granger Y → X1: Sig.",
+     "letak": "Tabel 4.9",
+     "ekspr": "fp(g2.pvalue)",
+     "skripsi": "0,6162",
+     "di_pdf": true
+    },
+    {
+     "label": "X2, subperiode 1",
+     "letak": "Tabel 4.9",
+     "ekspr": "f(hasil[\"sub1\"].params[\"X2\"], 3)",
+     "skripsi": "−0,513",
+     "di_pdf": true
+    },
+    {
+     "label": "X2, subperiode 2",
+     "letak": "Tabel 4.9",
+     "ekspr": "f(hasil[\"sub2\"].params[\"X2\"], 3)",
+     "skripsi": "−0,357",
+     "di_pdf": true
+    },
+    {
+     "label": "X2, subperiode 3",
+     "letak": "Tabel 4.9",
+     "ekspr": "f(hasil[\"sub3\"].params[\"X2\"], 3)",
+     "skripsi": "−2,552",
+     "di_pdf": true
+    },
+    {
+     "label": "X2, sejak 5 Apr 2021",
+     "letak": "Tabel 4.9",
+     "ekspr": "f(hasil[\"apr2021\"].params[\"X2\"], 3)",
+     "skripsi": "−0,578",
+     "di_pdf": true
+    },
+    {
+     "label": "X2, tanpa hari ekstrem",
+     "letak": "Tabel 4.9",
+     "ekspr": "f(hasil[\"ekstrem\"].params[\"X2\"], 3)",
+     "skripsi": "−0,473",
+     "di_pdf": true
+    },
+    {
+     "label": "X2, data mingguan",
+     "letak": "Tabel 4.9",
+     "ekspr": "f(hasil[\"mingguan\"].params[\"X2\"], 3)",
+     "skripsi": "−1,183",
+     "di_pdf": true
+    },
+    {
+     "label": "X2, asimetri",
+     "letak": "Tabel 4.9",
+     "ekspr": "f(hasil[\"asimetri\"].params[\"X2\"], 3)",
+     "skripsi": "−0,709",
+     "di_pdf": true
+    },
+    {
+     "label": "Sig. X2, subperiode 1",
+     "letak": "Tabel 4.9",
+     "ekspr": "fp(hasil[\"sub1\"].pvalues[\"X2\"])",
+     "skripsi": "0,1955",
+     "di_pdf": true
+    },
+    {
+     "label": "Sig. X2, subperiode 2",
+     "letak": "Tabel 4.9",
+     "ekspr": "fp(hasil[\"sub2\"].pvalues[\"X2\"])",
+     "skripsi": "0,4370",
+     "di_pdf": true
+    },
+    {
+     "label": "Sig. X2, subperiode 3",
+     "letak": "Tabel 4.9",
+     "ekspr": "fp(hasil[\"sub3\"].pvalues[\"X2\"])",
+     "skripsi": "0,0029",
+     "di_pdf": true
+    },
+    {
+     "label": "Sig. X2, data mingguan",
+     "letak": "Tabel 4.9",
+     "ekspr": "fp(hasil[\"mingguan\"].pvalues[\"X2\"])",
+     "skripsi": "0,3720",
+     "di_pdf": true
+    },
+    {
+     "label": "R², subperiode 1",
+     "letak": "Tabel 4.9",
+     "ekspr": "f(hasil[\"sub1\"].rsquared, 3)",
+     "skripsi": "0,681",
+     "di_pdf": true
+    },
+    {
+     "label": "R², subperiode 2",
+     "letak": "Tabel 4.9",
+     "ekspr": "f(hasil[\"sub2\"].rsquared, 3)",
+     "skripsi": "0,578",
+     "di_pdf": true
+    },
+    {
+     "label": "R², subperiode 3",
+     "letak": "Tabel 4.9",
+     "ekspr": "f(hasil[\"sub3\"].rsquared, 3)",
+     "skripsi": "0,668",
+     "di_pdf": true
+    },
+    {
+     "label": "R², sejak 5 Apr 2021",
+     "letak": "Tabel 4.9",
+     "ekspr": "f(hasil[\"apr2021\"].rsquared, 3)",
+     "skripsi": "0,597",
+     "di_pdf": true
+    },
+    {
+     "label": "R², tanpa hari ekstrem",
+     "letak": "Tabel 4.9",
+     "ekspr": "f(hasil[\"ekstrem\"].rsquared, 3)",
+     "skripsi": "0,545",
+     "di_pdf": true
+    },
+    {
+     "label": "R², data mingguan",
+     "letak": "Tabel 4.9",
+     "ekspr": "f(hasil[\"mingguan\"].rsquared, 3)",
+     "skripsi": "0,635",
+     "di_pdf": true
+    },
+    {
+     "label": "R², tanpa X2",
+     "letak": "Tabel 4.9",
+     "ekspr": "f(hasil[\"hanyaX1\"].rsquared, 3)",
+     "skripsi": "0,629",
+     "di_pdf": true
+    },
+    {
+     "label": "R², tanpa X1",
+     "letak": "Tabel 4.9",
+     "ekspr": "f(hasil[\"hanyaX2\"].rsquared, 3)",
+     "skripsi": "0,484",
+     "di_pdf": true
+    },
+    {
+     "label": "R², interaksi domisili",
+     "letak": "Tabel 4.9",
+     "ekspr": "f(hasil[\"rezim\"].rsquared, 3)",
+     "skripsi": "0,642",
+     "di_pdf": true
+    },
+    {
+     "label": "R², MSCI Jan 2026",
+     "letak": "Tabel 4.9",
+     "ekspr": "f(hasil[\"msci1\"].rsquared, 3)",
+     "skripsi": "0,639",
+     "di_pdf": true
+    },
+    {
+     "label": "R², MSCI Okt 2026",
+     "letak": "Tabel 4.9",
+     "ekspr": "f(hasil[\"msci2\"].rsquared, 3)",
+     "skripsi": "0,639",
+     "di_pdf": true
+    },
+    {
+     "label": "X2 × domisili ditutup",
+     "letak": "Tabel 4.9",
+     "ekspr": "f(hasil[\"rezim\"].params[\"X2:D_tutup\"], 3)",
+     "skripsi": "0,260",
+     "di_pdf": true
+    },
+    {
+     "label": "Sig. X1 × sejak 25 Agu 2025",
+     "letak": "Tabel 4.9",
+     "ekspr": "fp(hasil[\"rezim\"].pvalues[\"X1:D_buka\"])",
+     "skripsi": "0,0003",
+     "di_pdf": true
+    },
+    {
+     "label": "Sig. beda X1 positif dan negatif",
+     "letak": "Tabel 4.9",
+     "ekspr": "fp(float(hasil[\"asimetri\"].wald_test(\"X1_pos = X1_neg\", scalar=True, use_f=True).pvalue))",
+     "skripsi": "0,4558",
+     "di_pdf": true
+    }
+   ],
+   "lama": false
+  },
+  {
+   "id": "pertahun",
+   "judul": "Koefisien per tahun",
+   "letak": "Tabel 4.10",
+   "awam": "Model yang sama diestimasi terpisah untuk setiap tahun.",
+   "kode": "tahunan = {}\nfor th, s in d.groupby(d.date.dt.year):\n    tahunan[int(th)] = nw(f_model, s)\n    m = tahunan[int(th)]\n    print(f\"{th}: n={int(m.nobs):>3}  X1={m.params['X1']:.3f} (Sig. {fp(m.pvalues['X1'])})  X2={m.params['X2']:.3f} (Sig. {fp(m.pvalues['X2'])})  R²={m.rsquared:.3f}\")\nfig, ax = plt.subplots(figsize=(8, 2.8))\nth = list(tahunan); b1 = [tahunan[t].params[\"X1\"] for t in th]; se1 = [tahunan[t].bse[\"X1\"] for t in th]\nax.bar([str(t) for t in th], b1, color=BIRU, width=0.6, yerr=[1.96 * s for s in se1], capsize=3, ecolor=ABU)\nfor i, v in enumerate(b1): ax.text(i, v / 2, f\"{v:.2f}\", ha=\"center\", color=\"white\", fontsize=8)\nax.set_title(\"Koefisien X1 per tahun (garis = selang kepercayaan 95%)\"); tampil(fig)",
+   "cek": [
+    {
+     "label": "X1 tahun 2020",
+     "letak": "Tabel 4.10",
+     "ekspr": "f(tahunan[2020].params[\"X1\"], 3)",
+     "skripsi": "2,734",
+     "di_pdf": true
+    },
+    {
+     "label": "X1 tahun 2021",
+     "letak": "Tabel 4.10",
+     "ekspr": "f(tahunan[2021].params[\"X1\"], 3)",
+     "skripsi": "2,894",
+     "di_pdf": true
+    },
+    {
+     "label": "X1 tahun 2022",
+     "letak": "Tabel 4.10",
+     "ekspr": "f(tahunan[2022].params[\"X1\"], 3)",
+     "skripsi": "2,624",
+     "di_pdf": true
+    },
+    {
+     "label": "X1 tahun 2023",
+     "letak": "Tabel 4.10",
+     "ekspr": "f(tahunan[2023].params[\"X1\"], 3)",
+     "skripsi": "2,589",
+     "di_pdf": true
+    },
+    {
+     "label": "X1 tahun 2024",
+     "letak": "Tabel 4.10",
+     "ekspr": "f(tahunan[2024].params[\"X1\"], 3)",
+     "skripsi": "3,495",
+     "di_pdf": true
+    },
+    {
+     "label": "X1 tahun 2025",
+     "letak": "Tabel 4.10",
+     "ekspr": "f(tahunan[2025].params[\"X1\"], 3)",
+     "skripsi": "4,547",
+     "di_pdf": true
+    },
+    {
+     "label": "X1 tahun 2026",
+     "letak": "Tabel 4.10",
+     "ekspr": "f(tahunan[2026].params[\"X1\"], 3)",
+     "skripsi": "5,068",
+     "di_pdf": true
+    }
+   ],
+   "lama": false
+  },
+  {
+   "id": "bergulir",
+   "judul": "Koefisien bergulir 250 hari",
+   "letak": "Gambar 4.3",
+   "awam": "Model diestimasi berulang pada jendela 250 hari bursa yang digeser lima hari setiap kali. Grafik menunjukkan perubahan koefisien X1 dan X2 dari waktu ke waktu.",
+   "kode": "W, isi = 250, []\nfor i in range(W, len(d) + 1, 5):\n    s = d.iloc[i - W:i]\n    mm = smf.ols(f_model, data=s).fit(cov_type=\"HAC\", cov_kwds=dict(maxlags=7))\n    isi.append(dict(date=s.date.iloc[-1], b1=mm.params.X1, s1=mm.bse.X1, b2=mm.params.X2, s2=mm.bse.X2))\nrr = pd.DataFrame(isi)\ns2124 = rr[rr.date.dt.year.between(2021, 2024)]\nprint(f\"Jumlah jendela: {len(rr)}\")\nprint(f\"Koefisien X1 2021–2024: terendah {s2124.b1.min():.2f} ({tgl(s2124.date[s2124.b1.idxmin()])}), tertinggi {s2124.b1.max():.2f} ({tgl(s2124.date[s2124.b1.idxmax()])})\")\nprint(f\"Koefisien X1 jendela terakhir ({tgl(rr.date.iloc[-1])}): {rr.b1.iloc[-1]:.2f}\")\nfig, (a1, a2) = plt.subplots(2, 1, figsize=(9, 4.2), sharex=True)\nfor a, b, se, nm in [(a1, \"b1\", \"s1\", \"koefisien X1\"), (a2, \"b2\", \"s2\", \"koefisien X2\")]:\n    a.fill_between(rr.date, rr[b] - 1.96 * rr[se], rr[b] + 1.96 * rr[se], color=BIRU, alpha=0.18, lw=0)\n    a.plot(rr.date, rr[b], color=BIRU); a.axhline(0, color=ABU, lw=0.6); a.set_ylabel(nm)\na1.set_title(\"Koefisien dalam jendela bergulir 250 hari (Gambar 4.3)\"); tampil(fig)",
+   "cek": [
+    {
+     "label": "Koefisien X1 terendah 2021–2024 (naskah: sekitar)",
+     "letak": "Subbab 4.3.5",
+     "ekspr": "f(s2124.b1.min(), 1)",
+     "skripsi": "2,4",
+     "di_pdf": true
+    },
+    {
+     "label": "Koefisien X1 tertinggi 2021–2024 (dibulatkan ke bawah)",
+     "letak": "Subbab 4.3.5",
+     "ekspr": "f(np.floor(s2124.b1.max() * 10) / 10, 1)",
+     "skripsi": "3,5",
+     "di_pdf": true
+    },
+    {
+     "label": "Koefisien X1 jendela terakhir (naskah: sekitar)",
+     "letak": "Subbab 4.3.5",
+     "ekspr": "f(rr.b1.iloc[-1], 0)",
+     "skripsi": "5",
+     "di_pdf": true
+    }
+   ],
+   "lama": false
+  },
+  {
+   "id": "ihsgex",
+   "judul": "Uji ketahanan: IHSG tanpa BBCA",
+   "letak": "Tabel 4.11",
+   "awam": "Return BBCA dikeluarkan dari return IHSG: r_ex = (r_IHSG − w·r_BBCA)/(1 − w), dengan w = 9,53%, serta 5% dan 12% sebagai pembanding.",
+   "kode": "ihsg_ex = {}\nfor w_ in (0.05, 0.0953, 0.12):\n    rb, rm = np.exp(d.Y / 100) - 1, np.exp(d.RM / 100) - 1\n    dx = d.assign(RMx=100 * np.log1p((rm - w_ * rb) / (1 - w_)))\n    m = nw(\"Y ~ X1 + X2 + RMx + KURS\", dx); k = smf.ols(\"Y ~ RMx + KURS\", data=dx).fit()\n    ihsg_ex[w_] = (m, k)\n    print(f\"bobot {100 * w_:5.2f}%: X1={m.params['X1']:.3f}  X2={m.params['X2']:.3f}  R²={m.rsquared:.3f}  R² kontrol={k.rsquared:.3f}  tambahan={m.rsquared - k.rsquared:.3f}\")",
+   "cek": [
+    {
+     "label": "X1, bobot 5%",
+     "letak": "Tabel 4.11",
+     "ekspr": "f(ihsg_ex[0.05][0].params[\"X1\"], 3)",
+     "skripsi": "3,362",
+     "di_pdf": true
+    },
+    {
+     "label": "X1, bobot 9,53%",
+     "letak": "Tabel 4.11",
+     "ekspr": "f(ihsg_ex[0.0953][0].params[\"X1\"], 3)",
+     "skripsi": "3,554",
+     "di_pdf": true
+    },
+    {
+     "label": "X1, bobot 12%",
+     "letak": "Tabel 4.11",
+     "ekspr": "f(ihsg_ex[0.12][0].params[\"X1\"], 3)",
+     "skripsi": "3,658",
+     "di_pdf": true
+    },
+    {
+     "label": "R² kontrol, bobot 5%",
+     "letak": "Tabel 4.11",
+     "ekspr": "f(ihsg_ex[0.05][1].rsquared, 3)",
+     "skripsi": "0,428",
+     "di_pdf": true
+    },
+    {
+     "label": "R² kontrol, bobot 9,53%",
+     "letak": "Tabel 4.11",
+     "ekspr": "f(ihsg_ex[0.0953][1].rsquared, 3)",
+     "skripsi": "0,374",
+     "di_pdf": true
+    },
+    {
+     "label": "R² kontrol, bobot 12%",
+     "letak": "Tabel 4.11",
+     "ekspr": "f(ihsg_ex[0.12][1].rsquared, 3)",
+     "skripsi": "0,343",
+     "di_pdf": true
+    }
+   ],
+   "lama": false
+  },
+  {
+   "id": "var",
+   "judul": "Vector Autoregression dan kausalitas Granger",
+   "letak": "Tabel 4.12, subbab 3.8.9",
+   "awam": "VAR dengan X1, X2, dan Y sebagai variabel endogen serta RM dan KURS sebagai eksogen. Diuji kausalitas Granger, korelasi residual hari yang sama, respons impuls, dan dekomposisi varians.",
+   "kode": "en, ex = d[[\"X1\", \"X2\", \"Y\"]].reset_index(drop=True), d[[\"RM\", \"KURS\"]].reset_index(drop=True)\nsel = VAR(en, exog=ex).select_order(10); p_var = int(sel.aic)\nrv = VAR(en, exog=ex).fit(p_var)\nprint(f\"Lag VAR dipilih AIC = {p_var} (BIC memilih {int(sel.bic)}), n = {int(rv.nobs)}\")\ngr = {}\nfor c, e_, nm in [([\"X1\"], \"Y\", \"X1 → Y\"), ([\"X2\"], \"Y\", \"X2 → Y\"), ([\"X1\", \"X2\"], \"Y\", \"X1 dan X2 → Y\"), ([\"Y\"], \"X1\", \"Y → X1\"), ([\"Y\"], \"X2\", \"Y → X2\")]:\n    t = rv.test_causality(e_, c, kind=\"f\"); gr[nm] = t\n    print(f\"  Granger {nm:<14} F = {t.test_statistic:.3f}  Sig. {fp(t.pvalue)}\")\nkor_res = rv.resid_corr[0, 2]\nprint(f\"Korelasi residual X1 dan Y pada hari yang sama = {kor_res:.3f}\")\nir = rv.irf(10); fe = rv.fevd(10).decomp[2][9]\nprint(f\"Respons Y terhadap guncangan X1: hari 0 = {ir.orth_irfs[0, 2, 0]:.3f}, hari 1 = {ir.orth_irfs[1, 2, 0]:.3f}, kumulatif 10 hari = {ir.orth_cum_effects[10, 2, 0]:.3f}\")\nprint(f\"Porsi X1 dalam varians Y (horizon 10) = {100 * fe[0]:.1f}%\")\nrv2 = VAR(d[[\"Y\", \"X1\", \"X2\"]].reset_index(drop=True), exog=ex).fit(p_var)       # urutan lain: return lebih dulu\nir2 = rv2.irf(10); fe2 = rv2.fevd(10).decomp[0][9]\nprint(f\"Urutan Y, X1, X2: respons hari 0 = {ir2.orth_irfs[0, 0, 1]:.3f}, kumulatif 10 hari = {ir2.orth_cum_effects[10, 0, 1]:.3f}, porsi X1 = {100 * fe2[1]:.1f}%\")\nfig, ax = plt.subplots(figsize=(8, 2.6))\nax.bar(range(11), ir.orth_irfs[:, 2, 0], color=BIRU, width=0.6); ax.axhline(0, color=ABU, lw=0.8)\nax.set_xlabel(\"hari setelah guncangan X1\"); ax.set_title(\"Respons return BBCA (poin persen) terhadap guncangan beli bersih asing\"); tampil(fig)",
+   "cek": [
+    {
+     "label": "Lag VAR (AIC)",
+     "letak": "Tabel 4.12",
+     "ekspr": "str(p_var)",
+     "skripsi": "5",
+     "di_pdf": true
+    },
+    {
+     "label": "Granger X1 → Y: F",
+     "letak": "Tabel 4.12",
+     "ekspr": "f(gr[\"X1 → Y\"].test_statistic, 3)",
+     "skripsi": "0,385",
+     "di_pdf": true
+    },
+    {
+     "label": "Granger X2 → Y: F",
+     "letak": "Tabel 4.12",
+     "ekspr": "f(gr[\"X2 → Y\"].test_statistic, 3)",
+     "skripsi": "0,606",
+     "di_pdf": true
+    },
+    {
+     "label": "Granger X1 dan X2 → Y: F",
+     "letak": "Tabel 4.12",
+     "ekspr": "f(gr[\"X1 dan X2 → Y\"].test_statistic, 3)",
+     "skripsi": "0,495",
+     "di_pdf": true
+    },
+    {
+     "label": "Granger Y → X1: F",
+     "letak": "Tabel 4.12",
+     "ekspr": "f(gr[\"Y → X1\"].test_statistic, 3)",
+     "skripsi": "0,638",
+     "di_pdf": true
+    },
+    {
+     "label": "Granger Y → X2: F",
+     "letak": "Tabel 4.12",
+     "ekspr": "f(gr[\"Y → X2\"].test_statistic, 3)",
+     "skripsi": "0,210",
+     "di_pdf": true
+    },
+    {
+     "label": "Granger X1 → Y: Sig.",
+     "letak": "Tabel 4.12",
+     "ekspr": "fp(gr[\"X1 → Y\"].pvalue)",
+     "skripsi": "0,8592",
+     "di_pdf": true
+    },
+    {
+     "label": "Korelasi residual X1–Y",
+     "letak": "Tabel 4.12",
+     "ekspr": "f(kor_res, 3)",
+     "skripsi": "0,648",
+     "di_pdf": true
+    },
+    {
+     "label": "Respons Y hari ke-0",
+     "letak": "Tabel 4.12",
+     "ekspr": "f(ir.orth_irfs[0, 2, 0], 3)",
+     "skripsi": "0,839",
+     "di_pdf": true
+    },
+    {
+     "label": "Respons Y kumulatif 10 hari",
+     "letak": "Tabel 4.12",
+     "ekspr": "f(ir.orth_cum_effects[10, 2, 0], 3)",
+     "skripsi": "0,748",
+     "di_pdf": true
+    },
+    {
+     "label": "Porsi X1 dalam varians Y (%)",
+     "letak": "Tabel 4.12",
+     "ekspr": "f(100 * fe[0], 1)",
+     "skripsi": "41,8",
+     "di_pdf": true
+    },
+    {
+     "label": "Respons Y hari ke-1",
+     "letak": "Tabel 4.12",
+     "ekspr": "f(ir.orth_irfs[1, 2, 0], 3)",
+     "skripsi": "−0,032",
+     "di_pdf": true
+    },
+    {
+     "label": "Respons Y hari ke-2",
+     "letak": "Tabel 4.12",
+     "ekspr": "f(ir.orth_irfs[2, 2, 0], 3)",
+     "skripsi": "−0,015",
+     "di_pdf": true
+    },
+    {
+     "label": "Porsi X2 dalam varians Y (%)",
+     "letak": "Tabel 4.12",
+     "ekspr": "f(100 * fe[1], 1)",
+     "skripsi": "0,3",
+     "di_pdf": true
+    },
+    {
+     "label": "Korelasi residual X2–Y",
+     "letak": "Tabel 4.12",
+     "ekspr": "f(rv.resid_corr[1, 2], 3)",
+     "skripsi": "0,040",
+     "di_pdf": true
+    },
+    {
+     "label": "Urutan Y, X1, X2: respons hari ke-0",
+     "letak": "Tabel 4.12",
+     "ekspr": "f(ir2.orth_irfs[0, 0, 1], 3)",
+     "skripsi": "0,000",
+     "di_pdf": true
+    },
+    {
+     "label": "Urutan Y, X1, X2: respons hari ke-1",
+     "letak": "Tabel 4.12",
+     "ekspr": "f(ir2.orth_irfs[1, 0, 1], 3)",
+     "skripsi": "0,024",
+     "di_pdf": true
+    },
+    {
+     "label": "Urutan Y, X1, X2: kumulatif 10 hari",
+     "letak": "Tabel 4.12",
+     "ekspr": "f(ir2.orth_cum_effects[10, 0, 1], 3)",
+     "skripsi": "0,031",
+     "di_pdf": true
+    },
+    {
+     "label": "Urutan Y, X1, X2: porsi X1 (%)",
+     "letak": "Tabel 4.12",
+     "ekspr": "f(100 * fe2[1], 1)",
+     "skripsi": "0,1",
+     "di_pdf": true
+    },
+    {
+     "label": "Granger X2 → Y: Sig.",
+     "letak": "Tabel 4.12",
+     "ekspr": "fp(gr[\"X2 → Y\"].pvalue)",
+     "skripsi": "0,6956",
+     "di_pdf": true
+    },
+    {
+     "label": "Granger X1 dan X2 → Y: Sig.",
+     "letak": "Tabel 4.12",
+     "ekspr": "fp(gr[\"X1 dan X2 → Y\"].pvalue)",
+     "skripsi": "0,8945",
+     "di_pdf": true
+    },
+    {
+     "label": "Granger Y → X1: Sig.",
+     "letak": "Tabel 4.12",
+     "ekspr": "fp(gr[\"Y → X1\"].pvalue)",
+     "skripsi": "0,6704",
+     "di_pdf": true
+    },
+    {
+     "label": "Granger Y → X2: Sig.",
+     "letak": "Tabel 4.12",
+     "ekspr": "fp(gr[\"Y → X2\"].pvalue)",
+     "skripsi": "0,9583",
+     "di_pdf": true
+    }
+   ],
+   "lama": false
+  },
+  {
+   "id": "bootstrap",
+   "judul": "Tambahan: hitungan tanpa asumsi normal",
+   "letak": "Di luar naskah (bahan sidang)",
+   "awam": "Tidak ada di naskah. Koefisien X1 diestimasi dengan metode yang tidak memerlukan asumsi normal: moving block bootstrap (blok 7 dan 20 hari, 2.000 ulangan) dan regresi Huber. Waktu proses sekitar 30 detik.",
+   "kode": "y = d.Y.values; Xa = X.values; n = len(y)\nci_boot = {}\nfor blok in (7, 20):\n    g = np.random.default_rng(20261113); nb = -(-n // blok); hasil_b = []\n    for _ in range(2000):\n        awal = g.integers(0, n - blok + 1, size=nb)\n        ix = (awal[:, None] + np.arange(blok)).ravel()[:n]\n        hasil_b.append(np.linalg.lstsq(Xa[ix], y[ix], rcond=None)[0])\n    hasil_b = np.array(hasil_b)\n    ci_boot[blok] = np.percentile(hasil_b[:, 1], [2.5, 97.5])\n    print(f\"Block bootstrap {blok:>2} hari: CI 95% X1 = {ci_boot[blok][0]:.3f} sampai {ci_boot[blok][1]:.3f}\")\nhuber = sm.RLM(y, Xa, M=sm.robust.norms.HuberT()).fit()\nprint(f\"Regresi Huber: koefisien X1 = {huber.params[1]:.3f}, X2 = {huber.params[2]:.3f}\")",
+   "cek": [
+    {
+     "label": "Bootstrap 7 hari, CI bawah",
+     "letak": "Laporan perhitungan",
+     "ekspr": "f(ci_boot[7][0], 3)",
+     "skripsi": "2,850",
+     "di_pdf": null
+    },
+    {
+     "label": "Bootstrap 7 hari, CI atas",
+     "letak": "Laporan perhitungan",
+     "ekspr": "f(ci_boot[7][1], 3)",
+     "skripsi": "3,475",
+     "di_pdf": null
+    },
+    {
+     "label": "Bootstrap 20 hari, CI bawah",
+     "letak": "Laporan perhitungan",
+     "ekspr": "f(ci_boot[20][0], 3)",
+     "skripsi": "2,808",
+     "di_pdf": null
+    },
+    {
+     "label": "Bootstrap 20 hari, CI atas",
+     "letak": "Laporan perhitungan",
+     "ekspr": "f(ci_boot[20][1], 3)",
+     "skripsi": "3,544",
+     "di_pdf": null
+    },
+    {
+     "label": "Koefisien X1 regresi Huber",
+     "letak": "Laporan perhitungan",
+     "ekspr": "f(huber.params[1], 3)",
+     "skripsi": "3,011",
+     "di_pdf": null
+    }
+   ],
+   "lama": true
+  }
+ ],
+ "naskah_lampiran": {
+  "bulanan": [
+   [
+    "Jan 2020",
+    "21",
+    "−3,19",
+    "−0,108",
+    "0,601",
+    "−5,62",
+    "−1,69",
+    "−1.994,7"
+   ],
+   [
+    "Feb 2020",
+    "20",
+    "−2,98",
+    "−0,049",
+    "0,640",
+    "−8,56",
+    "4,10",
+    "−1.057,3"
+   ],
+   [
+    "Mar 2020",
+    "21",
+    "−12,97",
+    "−0,061",
+    "0,650",
+    "−18,34",
+    "13,96",
+    "−1.131,5"
+   ],
+   [
+    "Apr 2020",
+    "21",
+    "−6,64",
+    "−0,079",
+    "0,622",
+    "3,84",
+    "−7,68",
+    "−1.145,6"
+   ],
+   [
+    "Mei 2020",
+    "16",
+    "0,39",
+    "−0,073",
+    "0,669",
+    "0,79",
+    "−2,84",
+    "−917,7"
+   ],
+   [
+    "Jun 2020",
+    "21",
+    "9,29",
+    "0,058",
+    "0,600",
+    "3,14",
+    "−2,97",
+    "1.944,7"
+   ],
+   [
+    "Jul 2020",
+    "22",
+    "9,14",
+    "0,109",
+    "0,697",
+    "4,86",
+    "2,42",
+    "1.419,1"
+   ],
+   [
+    "Agu 2020",
+    "18",
+    "0,56",
+    "0,025",
+    "0,658",
+    "1,71",
+    "−0,68",
+    "21,1"
+   ],
+   [
+    "Sep 2020",
+    "22",
+    "−14,65",
+    "−0,264",
+    "0,547",
+    "−7,29",
+    "2,47",
+    "−5.488,7"
+   ],
+   [
+    "Okt 2020",
+    "19",
+    "6,60",
+    "0,011",
+    "0,622",
+    "5,17",
+    "−1,54",
+    "175,1"
+   ],
+   [
+    "Nov 2020",
+    "21",
+    "6,92",
+    "0,149",
+    "0,596",
+    "9,02",
+    "−3,90",
+    "2.626,9"
+   ],
+   [
+    "Des 2020",
+    "19",
+    "8,71",
+    "0,228",
+    "0,602",
+    "6,33",
+    "−0,16",
+    "4.036,1"
+   ],
+   [
+    "Jan 2021",
+    "20",
+    "−0,15",
+    "0,068",
+    "0,633",
+    "−1,97",
+    "−0,15",
+    "1.190,3"
+   ],
+   [
+    "Feb 2021",
+    "19",
+    "−0,74",
+    "−0,023",
+    "0,713",
+    "6,27",
+    "1,02",
+    "−353,7"
+   ],
+   [
+    "Mar 2021",
+    "22",
+    "−7,66",
+    "−0,128",
+    "0,644",
+    "−4,19",
+    "2,38",
+    "−2.078,9"
+   ],
+   [
+    "Apr 2021",
+    "21",
+    "3,01",
+    "−0,053",
+    "0,692",
+    "0,17",
+    "−0,82",
+    "−769,8"
+   ],
+   [
+    "Mei 2021",
+    "17",
+    "−0,47",
+    "0,081",
+    "0,681",
+    "−0,81",
+    "−1,12",
+    "947,0"
+   ],
+   [
+    "Jun 2021",
+    "21",
+    "−5,65",
+    "0,028",
+    "0,614",
+    "0,64",
+    "1,73",
+    "850,0"
+   ],
+   [
+    "Jul 2021",
+    "21",
+    "−0,92",
+    "−0,120",
+    "0,628",
+    "1,40",
+    "−0,55",
+    "−939,5"
+   ],
+   [
+    "Agu 2021",
+    "20",
+    "9,27",
+    "0,239",
+    "0,606",
+    "1,31",
+    "−1,08",
+    "3.260,1"
+   ],
+   [
+    "Sep 2021",
+    "22",
+    "6,64",
+    "0,168",
+    "0,668",
+    "2,20",
+    "0,10",
+    "2.362,9"
+   ],
+   [
+    "Okt 2021",
+    "20",
+    "6,50",
+    "0,175",
+    "0,526",
+    "4,73",
+    "−1,05",
+    "2.510,2"
+   ],
+   [
+    "Nov 2021",
+    "22",
+    "−2,71",
+    "0,000",
+    "0,642",
+    "−0,87",
+    "1,05",
+    "−145,1"
+   ],
+   [
+    "Des 2021",
+    "22",
+    "0,34",
+    "−0,036",
+    "0,616",
+    "0,73",
+    "−0,36",
+    "−192,8"
+   ],
+   [
+    "Jan 2022",
+    "21",
+    "4,36",
+    "0,142",
+    "0,633",
+    "0,75",
+    "0,86",
+    "2.134,5"
+   ],
+   [
+    "Feb 2022",
+    "18",
+    "5,42",
+    "0,121",
+    "0,642",
+    "3,80",
+    "−0,16",
+    "1.605,5"
+   ],
+   [
+    "Mar 2022",
+    "22",
+    "−0,94",
+    "0,008",
+    "0,662",
+    "2,63",
+    "−0,08",
+    "350,7"
+   ],
+   [
+    "Apr 2022",
+    "19",
+    "1,86",
+    "0,069",
+    "0,551",
+    "2,20",
+    "0,85",
+    "1.455,3"
+   ],
+   [
+    "Mei 2022",
+    "15",
+    "−4,73",
+    "−0,096",
+    "0,644",
+    "−1,11",
+    "0,77",
+    "−3.501,3"
+   ],
+   [
+    "Jun 2022",
+    "21",
+    "−6,67",
+    "−0,087",
+    "0,615",
+    "−3,38",
+    "1,97",
+    "−1.582,9"
+   ],
+   [
+    "Jul 2022",
+    "21",
+    "1,37",
+    "−0,113",
+    "0,585",
+    "0,57",
+    "−0,15",
+    "−1.279,5"
+   ],
+   [
+    "Agu 2022",
+    "22",
+    "10,94",
+    "0,322",
+    "0,639",
+    "3,22",
+    "−0,05",
+    "6.514,1"
+   ],
+   [
+    "Sep 2022",
+    "22",
+    "4,18",
+    "0,024",
+    "0,723",
+    "−1,94",
+    "2,52",
+    "1.061,8"
+   ],
+   [
+    "Okt 2022",
+    "21",
+    "2,88",
+    "0,010",
+    "0,715",
+    "0,82",
+    "2,36",
+    "363,0"
+   ],
+   [
+    "Nov 2022",
+    "22",
+    "5,53",
+    "0,032",
+    "0,730",
+    "−0,25",
+    "0,93",
+    "732,6"
+   ],
+   [
+    "Des 2022",
+    "22",
+    "−8,41",
+    "−0,201",
+    "0,613",
+    "−3,31",
+    "−0,96",
+    "−5.307,7"
+   ],
+   [
+    "Jan 2023",
+    "21",
+    "−0,88",
+    "−0,094",
+    "0,616",
+    "−0,16",
+    "−3,92",
+    "−1.733,3"
+   ],
+   [
+    "Feb 2023",
+    "20",
+    "3,19",
+    "0,094",
+    "0,689",
+    "0,06",
+    "1,64",
+    "1.685,5"
+   ],
+   [
+    "Mar 2023",
+    "21",
+    "−0,00",
+    "−0,018",
+    "0,639",
+    "−0,56",
+    "−1,74",
+    "440,6"
+   ],
+   [
+    "Apr 2023",
+    "14",
+    "3,37",
+    "0,242",
+    "0,691",
+    "1,61",
+    "−2,13",
+    "2.887,1"
+   ],
+   [
+    "Mei 2023",
+    "21",
+    "−0,00",
+    "−0,009",
+    "0,719",
+    "−4,17",
+    "2,31",
+    "89,4"
+   ],
+   [
+    "Jun 2023",
+    "17",
+    "1,10",
+    "−0,064",
+    "0,731",
+    "0,43",
+    "−0,02",
+    "−684,0"
+   ],
+   [
+    "Jul 2023",
+    "20",
+    "−0,27",
+    "0,011",
+    "0,641",
+    "3,97",
+    "0,61",
+    "356,9"
+   ],
+   [
+    "Agu 2023",
+    "22",
+    "0,55",
+    "−0,041",
+    "0,703",
+    "0,32",
+    "0,96",
+    "−675,9"
+   ],
+   [
+    "Sep 2023",
+    "20",
+    "−3,89",
+    "−0,143",
+    "0,657",
+    "−0,19",
+    "1,63",
+    "−2.580,2"
+   ],
+   [
+    "Okt 2023",
+    "22",
+    "−0,85",
+    "−0,122",
+    "0,680",
+    "−2,74",
+    "2,61",
+    "−1.831,9"
+   ],
+   [
+    "Nov 2023",
+    "22",
+    "2,54",
+    "−0,032",
+    "0,711",
+    "4,75",
+    "−2,63",
+    "−266,4"
+   ],
+   [
+    "Des 2023",
+    "19",
+    "4,63",
+    "0,093",
+    "0,701",
+    "2,68",
+    "−0,29",
+    "3.058,0"
+   ],
+   [
+    "Jan 2024",
+    "22",
+    "1,58",
+    "0,151",
+    "0,708",
+    "−0,90",
+    "2,33",
+    "2.717,8"
+   ],
+   [
+    "Feb 2024",
+    "18",
+    "3,35",
+    "0,066",
+    "0,692",
+    "1,49",
+    "−0,56",
+    "1.926,7"
+   ],
+   [
+    "Mar 2024",
+    "18",
+    "2,01",
+    "−0,062",
+    "0,679",
+    "−0,37",
+    "1,00",
+    "−675,2"
+   ],
+   [
+    "Apr 2024",
+    "16",
+    "−2,77",
+    "−0,074",
+    "0,688",
+    "−0,75",
+    "2,51",
+    "−1.946,6"
+   ],
+   [
+    "Mei 2024",
+    "18",
+    "−5,78",
+    "−0,101",
+    "0,718",
+    "−3,71",
+    "−0,15",
+    "−2.428,7"
+   ],
+   [
+    "Jun 2024",
+    "18",
+    "7,04",
+    "0,038",
+    "0,738",
+    "1,32",
+    "0,88",
+    "1.618,5"
+   ],
+   [
+    "Jul 2024",
+    "23",
+    "3,47",
+    "0,137",
+    "0,704",
+    "2,68",
+    "−0,61",
+    "2.908,1"
+   ],
+   [
+    "Agu 2024",
+    "22",
+    "0,49",
+    "0,117",
+    "0,680",
+    "5,56",
+    "−5,17",
+    "1.677,2"
+   ],
+   [
+    "Sep 2024",
+    "20",
+    "−0,00",
+    "0,063",
+    "0,717",
+    "−1,88",
+    "−2,15",
+    "794,3"
+   ],
+   [
+    "Okt 2024",
+    "23",
+    "−0,73",
+    "−0,038",
+    "0,710",
+    "0,61",
+    "3,64",
+    "−1.181,6"
+   ],
+   [
+    "Nov 2024",
+    "20",
+    "−2,47",
+    "−0,148",
+    "0,715",
+    "−6,26",
+    "0,96",
+    "−3.170,8"
+   ],
+   [
+    "Des 2024",
+    "19",
+    "−3,30",
+    "−0,068",
+    "0,672",
+    "−0,48",
+    "1,91",
+    "−1.398,9"
+   ],
+   [
+    "Jan 2025",
+    "19",
+    "−2,35",
+    "−0,121",
+    "0,649",
+    "0,41",
+    "0,92",
+    "−2.829,3"
+   ],
+   [
+    "Feb 2025",
+    "20",
+    "−11,48",
+    "−0,140",
+    "0,677",
+    "−12,55",
+    "1,60",
+    "−4.335,3"
+   ],
+   [
+    "Mar 2025",
+    "19",
+    "0,89",
+    "−0,057",
+    "0,678",
+    "3,76",
+    "−0,05",
+    "−3.154,4"
+   ],
+   [
+    "Apr 2025",
+    "16",
+    "3,75",
+    "−0,012",
+    "0,627",
+    "3,86",
+    "0,68",
+    "−688,4"
+   ],
+   [
+    "Mei 2025",
+    "17",
+    "6,31",
+    "0,088",
+    "0,676",
+    "5,87",
+    "−2,30",
+    "2.167,1"
+   ],
+   [
+    "Jun 2025",
+    "18",
+    "−8,03",
+    "−0,161",
+    "0,621",
+    "−3,52",
+    "−0,42",
+    "−3.954,1"
+   ],
+   [
+    "Jul 2025",
+    "23",
+    "−4,72",
+    "−0,206",
+    "0,672",
+    "7,73",
+    "1,39",
+    "−5.795,4"
+   ],
+   [
+    "Agu 2025",
+    "20",
+    "−2,45",
+    "−0,024",
+    "0,585",
+    "4,52",
+    "0,01",
+    "−1.639,2"
+   ],
+   [
+    "Sep 2025",
+    "21",
+    "−5,73",
+    "−0,168",
+    "0,645",
+    "2,90",
+    "1,39",
+    "−9.101,9"
+   ],
+   [
+    "Okt 2025",
+    "23",
+    "11,16",
+    "−0,034",
+    "0,592",
+    "1,27",
+    "−0,40",
+    "1.354,4"
+   ],
+   [
+    "Nov 2025",
+    "20",
+    "−2,98",
+    "0,014",
+    "0,680",
+    "4,14",
+    "0,22",
+    "973,2"
+   ],
+   [
+    "Des 2025",
+    "20",
+    "−2,45",
+    "−0,104",
+    "0,609",
+    "1,61",
+    "0,72",
+    "−1.633,4"
+   ],
+   [
+    "Jan 2026",
+    "20",
+    "−8,73",
+    "−0,193",
+    "0,608",
+    "−3,74",
+    "0,08",
+    "−12.324,5"
+   ],
+   [
+    "Feb 2026",
+    "18",
+    "−3,09",
+    "−0,155",
+    "0,589",
+    "−1,14",
+    "−0,10",
+    "−4.450,7"
+   ],
+   [
+    "Mar 2026",
+    "17",
+    "−10,65",
+    "−0,169",
+    "0,591",
+    "−15,57",
+    "1,30",
+    "−3.952,0"
+   ],
+   [
+    "Apr 2026",
+    "21",
+    "−9,76",
+    "−0,180",
+    "0,579",
+    "−1,31",
+    "2,21",
+    "−5.593,7"
+   ],
+   [
+    "Mei 2026",
+    "16",
+    "−2,60",
+    "−0,091",
+    "0,664",
+    "−12,70",
+    "2,86",
+    "−3.849,4"
+   ],
+   [
+    "Jun 2026",
+    "20",
+    "−2,67",
+    "−0,040",
+    "0,660",
+    "−8,23",
+    "0,09",
+    "−2.717,9"
+   ],
+   [
+    "Jul 2026",
+    "23",
+    "13,07",
+    "0,046",
+    "0,655",
+    "9,99",
+    "0,88",
+    "1.378,0"
+   ],
+   [
+    "Agu 2026",
+    "19",
+    "2,34",
+    "0,068",
+    "0,630",
+    "4,54",
+    "−1,74",
+    "1.244,3"
+   ],
+   [
+    "Sep 2026",
+    "22",
+    "−6,38",
+    "−0,047",
+    "0,652",
+    "−7,22",
+    "0,74",
+    "−1.813,9"
+   ],
+   [
+    "Okt 2026",
+    "22",
+    "−19,88",
+    "−0,073",
+    "0,630",
+    "−18,28",
+    "1,45",
+    "−4.672,0"
+   ],
+   [
+    "Nov 2026",
+    "6",
+    "6,70",
+    "0,137",
+    "0,589",
+    "0,33",
+    "−0,19",
+    "1.044,3"
+   ]
+  ],
+  "harian": [
+   [
+    "03/01/2020",
+    "34.000",
+    "95.511",
+    "84.071",
+    "34.896",
+    "6.323,47",
+    "13.899",
+    "1,631",
+    "0,413",
+    "0,623"
+   ],
+   [
+    "06/01/2020",
+    "33.675",
+    "54.600",
+    "20.058",
+    "36.189",
+    "6.257,40",
+    "13.961",
+    "−0,960",
+    "−0,287",
+    "0,515"
+   ],
+   [
+    "07/01/2020",
+    "33.700",
+    "90.045",
+    "48.698",
+    "61.695",
+    "6.279,35",
+    "13.919",
+    "0,074",
+    "−0,118",
+    "0,613"
+   ],
+   [
+    "08/01/2020",
+    "33.400",
+    "107.385",
+    "35.357",
+    "91.792",
+    "6.225,69",
+    "13.934",
+    "−0,894",
+    "−0,444",
+    "0,592"
+   ],
+   [
+    "09/01/2020",
+    "33.700",
+    "80.727",
+    "57.899",
+    "42.642",
+    "6.274,49",
+    "13.860",
+    "0,894",
+    "0,152",
+    "0,623"
+   ],
+   [
+    "10/01/2020",
+    "33.625",
+    "146.724",
+    "79.169",
+    "112.394",
+    "6.274,94",
+    "13.812",
+    "−0,223",
+    "−0,173",
+    "0,653"
+   ],
+   [
+    "13/01/2020",
+    "33.725",
+    "135.710",
+    "99.037",
+    "72.496",
+    "6.296,57",
+    "13.708",
+    "0,297",
+    "0,155",
+    "0,632"
+   ],
+   [
+    "14/01/2020",
+    "34.350",
+    "187.164",
+    "170.901",
+    "53.424",
+    "6.325,41",
+    "13.654",
+    "1,836",
+    "0,524",
+    "0,599"
+   ],
+   [
+    "15/01/2020",
+    "34.175",
+    "151.247",
+    "101.309",
+    "87.562",
+    "6.283,37",
+    "13.706",
+    "−0,511",
+    "0,073",
+    "0,624"
+   ],
+   [
+    "16/01/2020",
+    "34.250",
+    "177.863",
+    "87.003",
+    "104.004",
+    "6.286,05",
+    "13.658",
+    "0,219",
+    "−0,089",
+    "0,537"
+   ],
+   [
+    "17/01/2020",
+    "34.375",
+    "76.499",
+    "48.129",
+    "47.924",
+    "6.291,66",
+    "13.648",
+    "0,364",
+    "0,002",
+    "0,628"
+   ],
+   [
+    "20/01/2020",
+    "34.175",
+    "187.109",
+    "54.785",
+    "168.308",
+    "6.245,04",
+    "13.654",
+    "−0,584",
+    "−0,509",
+    "0,596"
+   ],
+   [
+    "21/01/2020",
+    "34.150",
+    "207.969",
+    "65.864",
+    "199.905",
+    "6.238,15",
+    "13.658",
+    "−0,073",
+    "−0,504",
+    "0,639"
+   ],
+   [
+    "22/01/2020",
+    "34.200",
+    "188.623",
+    "93.327",
+    "126.008",
+    "6.233,45",
+    "13.678",
+    "0,146",
+    "−0,149",
+    "0,581"
+   ],
+   [
+    "23/01/2020",
+    "34.200",
+    "175.456",
+    "80.353",
+    "165.092",
+    "6.249,21",
+    "13.626",
+    "0,000",
+    "−0,345",
+    "0,699"
+   ],
+   [
+    "24/01/2020",
+    "34.050",
+    "139.307",
+    "60.227",
+    "125.133",
+    "6.244,11",
+    "13.632",
+    "−0,440",
+    "−0,350",
+    "0,665"
+   ],
+   [
+    "27/01/2020",
+    "34.200",
+    "79.358",
+    "53.578",
+    "16.698",
+    "6.133,21",
+    "13.612",
+    "0,440",
+    "0,525",
+    "0,443"
+   ],
+   [
+    "28/01/2020",
+    "33.950",
+    "165.230",
+    "49.300",
+    "125.941",
+    "6.111,18",
+    "13.647",
+    "−0,734",
+    "−0,437",
+    "0,530"
+   ],
+   [
+    "29/01/2020",
+    "33.925",
+    "87.642",
+    "43.960",
+    "52.463",
+    "6.113,04",
+    "13.634",
+    "−0,074",
+    "−0,088",
+    "0,550"
+   ],
+   [
+    "30/01/2020",
+    "33.700",
+    "143.980",
+    "81.910",
+    "115.934",
+    "6.057,60",
+    "13.652",
+    "−0,665",
+    "−0,172",
+    "0,687"
+   ],
+   [
+    "31/01/2020",
+    "32.400",
+    "326.273",
+    "106.324",
+    "276.578",
+    "5.940,05",
+    "13.662",
+    "−3,934",
+    "−0,445",
+    "0,587"
+   ],
+   [
+    "03/02/2020",
+    "32.200",
+    "299.594",
+    "100.882",
+    "248.192",
+    "5.884,17",
+    "13.726",
+    "−0,619",
+    "−0,422",
+    "0,583"
+   ],
+   [
+    "04/02/2020",
+    "33.000",
+    "226.633",
+    "178.642",
+    "63.265",
+    "5.922,34",
+    "13.760",
+    "2,454",
+    "0,477",
+    "0,534"
+   ],
+   [
+    "05/02/2020",
+    "33.650",
+    "246.005",
+    "219.844",
+    "68.560",
+    "5.978,51",
+    "13.717",
+    "1,951",
+    "0,525",
+    "0,586"
+   ],
+   [
+    "06/02/2020",
+    "33.700",
+    "309.387",
+    "283.367",
+    "125.799",
+    "5.987,15",
+    "13.662",
+    "0,148",
+    "0,385",
+    "0,661"
+   ],
+   [
+    "07/02/2020",
+    "33.800",
+    "165.218",
+    "143.307",
+    "70.593",
+    "5.999,61",
+    "13.647",
+    "0,296",
+    "0,340",
+    "0,647"
+   ],
+   [
+    "10/02/2020",
+    "33.925",
+    "133.157",
+    "102.601",
+    "84.230",
+    "5.952,08",
+    "13.708",
+    "0,369",
+    "0,098",
+    "0,702"
+   ],
+   [
+    "11/02/2020",
+    "33.900",
+    "155.053",
+    "104.000",
+    "87.474",
+    "5.954,40",
+    "13.686",
+    "−0,074",
+    "0,086",
+    "0,617"
+   ],
+   [
+    "12/02/2020",
+    "34.000",
+    "139.943",
+    "93.652",
+    "73.176",
+    "5.913,08",
+    "13.659",
+    "0,295",
+    "0,123",
+    "0,596"
+   ],
+   [
+    "13/02/2020",
+    "33.950",
+    "99.474",
+    "54.372",
+    "60.251",
+    "5.871,95",
+    "13.679",
+    "−0,147",
+    "−0,051",
+    "0,576"
+   ],
+   [
+    "14/02/2020",
+    "33.400",
+    "294.057",
+    "108.391",
+    "265.552",
+    "5.866,94",
+    "13.707",
+    "−1,633",
+    "−0,420",
+    "0,636"
+   ],
+   [
+    "17/02/2020",
+    "33.600",
+    "230.638",
+    "112.766",
+    "206.294",
+    "5.867,52",
+    "13.693",
+    "0,597",
+    "−0,293",
+    "0,692"
+   ],
+   [
+    "18/02/2020",
+    "33.475",
+    "196.873",
+    "131.057",
+    "187.325",
+    "5.886,96",
+    "13.676",
+    "−0,373",
+    "−0,177",
+    "0,809"
+   ],
+   [
+    "19/02/2020",
+    "33.475",
+    "149.188",
+    "101.986",
+    "93.293",
+    "5.928,79",
+    "13.717",
+    "0,000",
+    "0,045",
+    "0,654"
+   ],
+   [
+    "20/02/2020",
+    "32.975",
+    "273.449",
+    "83.474",
+    "193.069",
+    "5.942,49",
+    "13.735",
+    "−1,505",
+    "−0,396",
+    "0,506"
+   ],
+   [
+    "21/02/2020",
+    "33.075",
+    "196.522",
+    "126.610",
+    "171.748",
+    "5.882,25",
+    "13.777",
+    "0,303",
+    "−0,151",
+    "0,759"
+   ],
+   [
+    "24/02/2020",
+    "32.625",
+    "169.820",
+    "60.820",
+    "120.726",
+    "5.807,05",
+    "13.863",
+    "−1,370",
+    "−0,330",
+    "0,535"
+   ],
+   [
+    "25/02/2020",
+    "32.650",
+    "172.893",
+    "102.456",
+    "147.941",
+    "5.787,14",
+    "13.893",
+    "0,077",
+    "−0,182",
+    "0,724"
+   ],
+   [
+    "26/02/2020",
+    "32.100",
+    "185.649",
+    "68.847",
+    "157.750",
+    "5.688,92",
+    "13.966",
+    "−1,699",
+    "−0,392",
+    "0,610"
+   ],
+   [
+    "27/02/2020",
+    "31.450",
+    "258.509",
+    "140.320",
+    "208.479",
+    "5.535,69",
+    "14.018",
+    "−2,046",
+    "−0,195",
+    "0,675"
+   ],
+   [
+    "28/02/2020",
+    "31.450",
+    "339.893",
+    "226.828",
+    "247.415",
+    "5.452,70",
+    "14.234",
+    "0,000",
+    "−0,043",
+    "0,698"
+   ],
+   [
+    "02/03/2020",
+    "30.400",
+    "289.743",
+    "191.156",
+    "222.963",
+    "5.361,25",
+    "14.413",
+    "−3,396",
+    "−0,077",
+    "0,715"
+   ],
+   [
+    "03/03/2020",
+    "31.600",
+    "229.327",
+    "171.403",
+    "174.769",
+    "5.518,63",
+    "14.222",
+    "3,871",
+    "−0,010",
+    "0,755"
+   ],
+   [
+    "04/03/2020",
+    "32.200",
+    "166.050",
+    "108.781",
+    "126.802",
+    "5.650,14",
+    "14.171",
+    "1,881",
+    "−0,076",
+    "0,709"
+   ],
+   [
+    "05/03/2020",
+    "32.175",
+    "155.166",
+    "117.414",
+    "114.335",
+    "5.638,13",
+    "14.168",
+    "−0,078",
+    "0,013",
+    "0,747"
+   ],
+   [
+    "06/03/2020",
+    "31.000",
+    "155.671",
+    "72.230",
+    "122.377",
+    "5.498,54",
+    "14.267",
+    "−3,720",
+    "−0,258",
+    "0,625"
+   ],
+   [
+    "09/03/2020",
+    "28.925",
+    "281.779",
+    "113.719",
+    "191.296",
+    "5.136,81",
+    "14.342",
+    "−6,928",
+    "−0,254",
+    "0,541"
+   ],
+   [
+    "10/03/2020",
+    "29.625",
+    "267.334",
+    "151.984",
+    "211.060",
+    "5.220,83",
+    "14.411",
+    "2,391",
+    "−0,163",
+    "0,679"
+   ],
+   [
+    "11/03/2020",
+    "29.250",
+    "186.409",
+    "117.241",
+    "140.196",
+    "5.154,10",
+    "14.323",
+    "−1,274",
+    "−0,089",
+    "0,691"
+   ],
+   [
+    "12/03/2020",
+    "27.800",
+    "259.691",
+    "161.017",
+    "194.419",
+    "4.895,75",
+    "14.490",
+    "−5,084",
+    "−0,094",
+    "0,684"
+   ],
+   [
+    "13/03/2020",
+    "28.300",
+    "423.380",
+    "254.586",
+    "279.293",
+    "4.907,57",
+    "14.815",
+    "1,783",
+    "−0,046",
+    "0,630"
+   ],
+   [
+    "16/03/2020",
+    "27.525",
+    "301.097",
+    "175.799",
+    "218.805",
+    "4.690,66",
+    "14.818",
+    "−2,777",
+    "−0,109",
+    "0,655"
+   ],
+   [
+    "17/03/2020",
+    "25.600",
+    "424.400",
+    "243.776",
+    "326.111",
+    "4.456,75",
+    "15.083",
+    "−7,250",
+    "−0,144",
+    "0,671"
+   ],
+   [
+    "18/03/2020",
+    "25.000",
+    "360.107",
+    "236.825",
+    "206.964",
+    "4.330,67",
+    "15.223",
+    "−2,372",
+    "0,067",
+    "0,616"
+   ],
+   [
+    "19/03/2020",
+    "23.250",
+    "528.838",
+    "199.352",
+    "417.240",
+    "4.105,42",
+    "15.712",
+    "−7,257",
+    "−0,353",
+    "0,583"
+   ],
+   [
+    "20/03/2020",
+    "23.675",
+    "670.264",
+    "444.815",
+    "431.757",
+    "4.194,94",
+    "16.273",
+    "1,811",
+    "0,015",
+    "0,654"
+   ],
+   [
+    "23/03/2020",
+    "22.150",
+    "435.687",
+    "285.783",
+    "311.262",
+    "3.989,52",
+    "16.608",
+    "−6,658",
+    "−0,043",
+    "0,685"
+   ],
+   [
+    "24/03/2020",
+    "22.500",
+    "507.942",
+    "334.211",
+    "321.462",
+    "3.937,63",
+    "16.486",
+    "1,568",
+    "0,019",
+    "0,645"
+   ],
+   [
+    "26/03/2020",
+    "26.400",
+    "663.266",
+    "496.050",
+    "344.087",
+    "4.338,90",
+    "16.328",
+    "15,985",
+    "0,181",
+    "0,633"
+   ],
+   [
+    "27/03/2020",
+    "27.550",
+    "539.366",
+    "306.118",
+    "254.475",
+    "4.545,57",
+    "16.230",
+    "4,264",
+    "0,092",
+    "0,520"
+   ],
+   [
+    "30/03/2020",
+    "27.475",
+    "319.929",
+    "172.081",
+    "151.869",
+    "4.414,50",
+    "16.336",
+    "−0,273",
+    "0,062",
+    "0,506"
+   ],
+   [
+    "31/03/2020",
+    "27.625",
+    "365.277",
+    "249.221",
+    "260.923",
+    "4.538,93",
+    "16.367",
+    "0,544",
+    "−0,023",
+    "0,698"
+   ],
+   [
+    "01/04/2020",
+    "27.400",
+    "305.663",
+    "220.813",
+    "195.595",
+    "4.466,04",
+    "16.413",
+    "−0,818",
+    "0,061",
+    "0,681"
+   ],
+   [
+    "02/04/2020",
+    "27.050",
+    "273.247",
+    "165.891",
+    "164.927",
+    "4.531,69",
+    "16.741",
+    "−1,286",
+    "0,003",
+    "0,605"
+   ],
+   [
+    "03/04/2020",
+    "27.475",
+    "221.012",
+    "142.809",
+    "99.917",
+    "4.623,43",
+    "16.464",
+    "1,559",
+    "0,177",
+    "0,549"
+   ],
+   [
+    "06/04/2020",
+    "28.675",
+    "156.368",
+    "112.667",
+    "58.376",
+    "4.811,83",
+    "16.556",
+    "4,275",
+    "0,317",
+    "0,547"
+   ],
+   [
+    "07/04/2020",
+    "28.275",
+    "298.307",
+    "200.929",
+    "186.281",
+    "4.778,64",
+    "16.410",
+    "−1,405",
+    "0,038",
+    "0,649"
+   ],
+   [
+    "08/04/2020",
+    "28.175",
+    "212.223",
+    "152.289",
+    "151.946",
+    "4.626,69",
+    "16.245",
+    "−0,354",
+    "0,001",
+    "0,717"
+   ],
+   [
+    "09/04/2020",
+    "27.975",
+    "179.994",
+    "109.198",
+    "115.940",
+    "4.649,08",
+    "16.241",
+    "−0,712",
+    "−0,030",
+    "0,625"
+   ],
+   [
+    "13/04/2020",
+    "27.500",
+    "116.086",
+    "60.617",
+    "99.500",
+    "4.623,89",
+    "15.840",
+    "−1,713",
+    "−0,243",
+    "0,690"
+   ],
+   [
+    "14/04/2020",
+    "27.575",
+    "191.592",
+    "87.761",
+    "156.416",
+    "4.706,49",
+    "15.722",
+    "0,272",
+    "−0,281",
+    "0,637"
+   ],
+   [
+    "15/04/2020",
+    "27.425",
+    "190.684",
+    "122.440",
+    "117.747",
+    "4.625,90",
+    "15.707",
+    "−0,545",
+    "0,020",
+    "0,630"
+   ],
+   [
+    "16/04/2020",
+    "26.200",
+    "353.981",
+    "171.221",
+    "291.440",
+    "4.480,61",
+    "15.787",
+    "−4,570",
+    "−0,260",
+    "0,654"
+   ],
+   [
+    "17/04/2020",
+    "27.125",
+    "321.871",
+    "216.398",
+    "229.559",
+    "4.634,82",
+    "15.503",
+    "3,470",
+    "−0,030",
+    "0,693"
+   ],
+   [
+    "20/04/2020",
+    "26.775",
+    "181.488",
+    "88.976",
+    "141.013",
+    "4.575,90",
+    "15.543",
+    "−1,299",
+    "−0,226",
+    "0,634"
+   ],
+   [
+    "21/04/2020",
+    "25.800",
+    "146.862",
+    "44.877",
+    "109.524",
+    "4.501,92",
+    "15.643",
+    "−3,709",
+    "−0,419",
+    "0,526"
+   ],
+   [
+    "22/04/2020",
+    "25.725",
+    "214.527",
+    "112.396",
+    "147.022",
+    "4.567,56",
+    "15.567",
+    "−0,291",
+    "−0,133",
+    "0,605"
+   ],
+   [
+    "23/04/2020",
+    "25.600",
+    "210.839",
+    "134.101",
+    "143.930",
+    "4.593,55",
+    "15.630",
+    "−0,487",
+    "−0,035",
+    "0,659"
+   ],
+   [
+    "24/04/2020",
+    "24.600",
+    "262.299",
+    "55.625",
+    "208.296",
+    "4.496,06",
+    "15.553",
+    "−3,985",
+    "−0,578",
+    "0,503"
+   ],
+   [
+    "27/04/2020",
+    "24.800",
+    "302.207",
+    "204.414",
+    "235.295",
+    "4.513,14",
+    "15.591",
+    "0,810",
+    "−0,070",
+    "0,727"
+   ],
+   [
+    "28/04/2020",
+    "24.150",
+    "360.976",
+    "147.132",
+    "264.864",
+    "4.529,55",
+    "15.488",
+    "−2,656",
+    "−0,286",
+    "0,571"
+   ],
+   [
+    "29/04/2020",
+    "24.250",
+    "242.322",
+    "166.978",
+    "169.354",
+    "4.567,32",
+    "15.415",
+    "0,413",
+    "−0,007",
+    "0,694"
+   ],
+   [
+    "30/04/2020",
+    "25.850",
+    "348.162",
+    "220.189",
+    "110.978",
+    "4.716,40",
+    "15.157",
+    "6,389",
+    "0,330",
+    "0,476"
+   ],
+   [
+    "04/05/2020",
+    "26.100",
+    "228.995",
+    "180.604",
+    "119.348",
+    "4.605,49",
+    "15.073",
+    "0,962",
+    "0,204",
+    "0,655"
+   ],
+   [
+    "05/05/2020",
+    "26.425",
+    "237.287",
+    "178.277",
+    "131.440",
+    "4.630,13",
+    "15.104",
+    "1,238",
+    "0,151",
+    "0,653"
+   ],
+   [
+    "06/05/2020",
+    "26.775",
+    "172.791",
+    "143.676",
+    "111.123",
+    "4.608,79",
+    "15.127",
+    "1,316",
+    "0,128",
+    "0,737"
+   ],
+   [
+    "08/05/2020",
+    "26.225",
+    "246.056",
+    "165.764",
+    "200.848",
+    "4.597,43",
+    "15.009",
+    "−2,076",
+    "−0,096",
+    "0,745"
+   ],
+   [
+    "11/05/2020",
+    "26.475",
+    "81.231",
+    "57.559",
+    "38.622",
+    "4.639,10",
+    "14.936",
+    "0,949",
+    "0,197",
+    "0,592"
+   ],
+   [
+    "12/05/2020",
+    "26.100",
+    "237.320",
+    "108.300",
+    "177.729",
+    "4.588,73",
+    "14.978",
+    "−1,427",
+    "−0,243",
+    "0,603"
+   ],
+   [
+    "13/05/2020",
+    "25.550",
+    "189.946",
+    "124.806",
+    "157.295",
+    "4.554,36",
+    "14.887",
+    "−2,130",
+    "−0,115",
+    "0,743"
+   ],
+   [
+    "14/05/2020",
+    "24.600",
+    "262.536",
+    "106.839",
+    "224.356",
+    "4.513,83",
+    "14.946",
+    "−3,789",
+    "−0,355",
+    "0,631"
+   ],
+   [
+    "15/05/2020",
+    "23.925",
+    "411.580",
+    "170.575",
+    "331.226",
+    "4.507,61",
+    "14.909",
+    "−2,782",
+    "−0,320",
+    "0,610"
+   ],
+   [
+    "18/05/2020",
+    "23.825",
+    "279.995",
+    "147.931",
+    "249.722",
+    "4.511,06",
+    "14.885",
+    "−0,419",
+    "−0,256",
+    "0,710"
+   ],
+   [
+    "19/05/2020",
+    "23.400",
+    "257.009",
+    "77.323",
+    "203.701",
+    "4.548,66",
+    "14.823",
+    "−1,800",
+    "−0,450",
+    "0,547"
+   ],
+   [
+    "20/05/2020",
+    "23.825",
+    "238.316",
+    "87.903",
+    "182.819",
+    "4.545,95",
+    "14.785",
+    "1,800",
+    "−0,351",
+    "0,568"
+   ],
+   [
+    "26/05/2020",
+    "24.850",
+    "352.153",
+    "253.344",
+    "238.253",
+    "4.626,80",
+    "14.774",
+    "4,212",
+    "0,031",
+    "0,698"
+   ],
+   [
+    "27/05/2020",
+    "24.825",
+    "303.507",
+    "211.546",
+    "224.362",
+    "4.641,56",
+    "14.761",
+    "−0,101",
+    "−0,029",
+    "0,718"
+   ],
+   [
+    "28/05/2020",
+    "26.475",
+    "458.466",
+    "377.668",
+    "180.760",
+    "4.716,19",
+    "14.769",
+    "6,435",
+    "0,353",
+    "0,609"
+   ],
+   [
+    "29/05/2020",
+    "25.950",
+    "798.828",
+    "698.133",
+    "725.726",
+    "4.753,61",
+    "14.733",
+    "−2,003",
+    "−0,019",
+    "0,891"
+   ],
+   [
+    "02/06/2020",
+    "26.800",
+    "362.739",
+    "268.470",
+    "206.157",
+    "4.847,51",
+    "14.502",
+    "3,223",
+    "0,131",
+    "0,654"
+   ],
+   [
+    "19/06/2026",
+    "6.300",
+    "3.665.955",
+    "3.112.396",
+    "2.604.611",
+    "6.177,14",
+    "17.826",
+    "3,637",
+    "0,089",
+    "0,780"
+   ],
+   [
+    "22/06/2026",
+    "6.225",
+    "1.934.016",
+    "1.425.449",
+    "1.522.633",
+    "6.116,69",
+    "17.819",
+    "−1,198",
+    "−0,033",
+    "0,762"
+   ],
+   [
+    "23/06/2026",
+    "6.125",
+    "1.445.619",
+    "990.111",
+    "1.086.181",
+    "6.101,33",
+    "17.868",
+    "−1,619",
+    "−0,046",
+    "0,718"
+   ],
+   [
+    "24/06/2026",
+    "5.925",
+    "1.449.288",
+    "758.247",
+    "801.346",
+    "5.883,88",
+    "17.955",
+    "−3,320",
+    "−0,028",
+    "0,538"
+   ],
+   [
+    "25/06/2026",
+    "6.025",
+    "1.979.350",
+    "1.362.346",
+    "1.347.422",
+    "5.999,04",
+    "17.942",
+    "1,674",
+    "0,006",
+    "0,685"
+   ],
+   [
+    "26/06/2026",
+    "6.175",
+    "1.633.787",
+    "1.365.627",
+    "662.992",
+    "5.896,13",
+    "17.962",
+    "2,459",
+    "0,346",
+    "0,621"
+   ],
+   [
+    "29/06/2026",
+    "5.925",
+    "1.898.866",
+    "933.153",
+    "1.637.348",
+    "5.820,79",
+    "17.856",
+    "−4,133",
+    "−0,274",
+    "0,677"
+   ],
+   [
+    "30/06/2026",
+    "5.550",
+    "4.407.383",
+    "1.997.816",
+    "3.351.104",
+    "5.643,19",
+    "17.899",
+    "−6,538",
+    "−0,253",
+    "0,607"
+   ],
+   [
+    "01/07/2026",
+    "5.600",
+    "1.241.238",
+    "652.126",
+    "413.232",
+    "5.695,12",
+    "17.961",
+    "0,897",
+    "0,224",
+    "0,429"
+   ],
+   [
+    "02/07/2026",
+    "5.800",
+    "1.451.194",
+    "1.085.107",
+    "837.841",
+    "5.744,56",
+    "17.994",
+    "3,509",
+    "0,129",
+    "0,663"
+   ],
+   [
+    "03/07/2026",
+    "6.050",
+    "2.004.652",
+    "1.375.486",
+    "1.054.719",
+    "5.875,78",
+    "17.960",
+    "4,220",
+    "0,132",
+    "0,606"
+   ],
+   [
+    "06/07/2026",
+    "6.125",
+    "1.486.849",
+    "1.095.506",
+    "822.033",
+    "5.916,07",
+    "17.999",
+    "1,232",
+    "0,143",
+    "0,645"
+   ],
+   [
+    "07/07/2026",
+    "6.300",
+    "1.834.721",
+    "1.387.066",
+    "947.617",
+    "5.986,50",
+    "17.988",
+    "2,817",
+    "0,188",
+    "0,636"
+   ],
+   [
+    "08/07/2026",
+    "6.175",
+    "1.812.890",
+    "1.358.737",
+    "958.226",
+    "5.873,37",
+    "18.005",
+    "−2,004",
+    "0,173",
+    "0,639"
+   ],
+   [
+    "09/07/2026",
+    "6.200",
+    "1.811.558",
+    "1.498.769",
+    "1.442.846",
+    "5.912,44",
+    "18.090",
+    "0,404",
+    "0,019",
+    "0,812"
+   ],
+   [
+    "10/07/2026",
+    "6.175",
+    "1.380.505",
+    "1.057.529",
+    "1.206.649",
+    "5.924,36",
+    "18.069",
+    "−0,404",
+    "−0,066",
+    "0,820"
+   ],
+   [
+    "13/07/2026",
+    "6.225",
+    "1.800.616",
+    "698.289",
+    "1.491.187",
+    "6.037,84",
+    "18.131",
+    "0,806",
+    "−0,362",
+    "0,608"
+   ],
+   [
+    "14/07/2026",
+    "6.125",
+    "1.598.688",
+    "789.363",
+    "1.105.798",
+    "6.039,52",
+    "18.099",
+    "−1,619",
+    "−0,167",
+    "0,593"
+   ],
+   [
+    "15/07/2026",
+    "6.125",
+    "1.408.249",
+    "931.042",
+    "1.032.153",
+    "6.041,97",
+    "18.064",
+    "0,000",
+    "−0,052",
+    "0,697"
+   ],
+   [
+    "16/07/2026",
+    "6.225",
+    "942.351",
+    "772.700",
+    "470.938",
+    "6.108,21",
+    "18.041",
+    "1,619",
+    "0,243",
+    "0,660"
+   ],
+   [
+    "17/07/2026",
+    "6.475",
+    "3.191.913",
+    "2.305.508",
+    "1.213.469",
+    "6.175,54",
+    "17.944",
+    "3,938",
+    "0,310",
+    "0,551"
+   ],
+   [
+    "20/07/2026",
+    "6.475",
+    "2.981.833",
+    "2.139.423",
+    "2.118.450",
+    "6.231,78",
+    "17.976",
+    "0,000",
+    "0,005",
+    "0,714"
+   ],
+   [
+    "21/07/2026",
+    "6.525",
+    "1.460.647",
+    "914.041",
+    "887.336",
+    "6.340,02",
+    "17.909",
+    "0,769",
+    "0,015",
+    "0,617"
+   ],
+   [
+    "22/07/2026",
+    "6.500",
+    "1.121.789",
+    "707.896",
+    "680.857",
+    "6.334,48",
+    "17.909",
+    "−0,384",
+    "0,019",
+    "0,619"
+   ],
+   [
+    "23/07/2026",
+    "6.275",
+    "2.070.379",
+    "768.946",
+    "1.531.108",
+    "6.315,31",
+    "17.915",
+    "−3,523",
+    "−0,331",
+    "0,555"
+   ],
+   [
+    "24/07/2026",
+    "6.275",
+    "1.914.289",
+    "1.328.164",
+    "1.128.433",
+    "6.196,43",
+    "17.973",
+    "0,000",
+    "0,081",
+    "0,642"
+   ],
+   [
+    "27/07/2026",
+    "6.300",
+    "1.251.425",
+    "936.582",
+    "783.113",
+    "6.185,78",
+    "17.995",
+    "0,398",
+    "0,089",
+    "0,687"
+   ],
+   [
+    "28/07/2026",
+    "6.225",
+    "1.229.203",
+    "915.767",
+    "885.775",
+    "6.130,59",
+    "18.088",
+    "−1,198",
+    "0,017",
+    "0,733"
+   ],
+   [
+    "29/07/2026",
+    "6.275",
+    "1.223.796",
+    "987.917",
+    "837.094",
+    "6.091,39",
+    "18.087",
+    "0,800",
+    "0,083",
+    "0,746"
+   ],
+   [
+    "30/07/2026",
+    "6.450",
+    "1.526.632",
+    "1.256.816",
+    "759.776",
+    "6.186,36",
+    "18.078",
+    "2,751",
+    "0,246",
+    "0,660"
+   ],
+   [
+    "31/07/2026",
+    "6.325",
+    "1.531.748",
+    "1.055.366",
+    "1.212.470",
+    "6.236,13",
+    "18.058",
+    "−1,957",
+    "−0,069",
+    "0,740"
+   ],
+   [
+    "03/08/2026",
+    "6.300",
+    "681.437",
+    "492.988",
+    "368.921",
+    "6.234,50",
+    "17.991",
+    "−0,396",
+    "0,144",
+    "0,632"
+   ],
+   [
+    "04/08/2026",
+    "6.500",
+    "1.389.531",
+    "1.184.664",
+    "556.549",
+    "6.319,61",
+    "18.037",
+    "3,125",
+    "0,361",
+    "0,627"
+   ],
+   [
+    "05/08/2026",
+    "6.450",
+    "1.016.661",
+    "690.144",
+    "744.014",
+    "6.351,14",
+    "17.937",
+    "−0,772",
+    "−0,038",
+    "0,705"
+   ],
+   [
+    "06/08/2026",
+    "6.350",
+    "807.340",
+    "295.032",
+    "631.239",
+    "6.343,71",
+    "17.919",
+    "−1,563",
+    "−0,363",
+    "0,574"
+   ],
+   [
+    "07/08/2026",
+    "6.375",
+    "1.119.308",
+    "702.189",
+    "848.627",
+    "6.409,65",
+    "17.913",
+    "0,393",
+    "−0,094",
+    "0,693"
+   ],
+   [
+    "10/08/2026",
+    "6.375",
+    "886.661",
+    "497.844",
+    "385.591",
+    "6.365,37",
+    "17.795",
+    "0,000",
+    "0,127",
+    "0,498"
+   ],
+   [
+    "11/08/2026",
+    "6.300",
+    "1.124.908",
+    "431.681",
+    "535.188",
+    "6.267,88",
+    "17.824",
+    "−1,183",
+    "−0,107",
+    "0,430"
+   ],
+   [
+    "12/08/2026",
+    "6.350",
+    "871.771",
+    "598.687",
+    "467.563",
+    "6.373,85",
+    "17.876",
+    "0,791",
+    "0,123",
+    "0,612"
+   ],
+   [
+    "13/08/2026",
+    "6.375",
+    "832.080",
+    "638.227",
+    "434.591",
+    "6.301,77",
+    "17.882",
+    "0,393",
+    "0,190",
+    "0,645"
+   ],
+   [
+    "14/08/2026",
+    "6.350",
+    "569.535",
+    "381.965",
+    "378.456",
+    "6.401,89",
+    "17.836",
+    "−0,393",
+    "0,005",
+    "0,668"
+   ],
+   [
+    "18/08/2026",
+    "6.300",
+    "1.149.455",
+    "792.210",
+    "723.490",
+    "6.449,83",
+    "17.856",
+    "−0,791",
+    "0,045",
+    "0,659"
+   ],
+   [
+    "19/08/2026",
+    "6.300",
+    "681.050",
+    "474.499",
+    "399.529",
+    "6.394,13",
+    "17.844",
+    "0,000",
+    "0,086",
+    "0,642"
+   ],
+   [
+    "20/08/2026",
+    "6.400",
+    "677.498",
+    "448.229",
+    "375.443",
+    "6.501,58",
+    "17.779",
+    "1,575",
+    "0,088",
+    "0,608"
+   ],
+   [
+    "21/08/2026",
+    "6.450",
+    "1.006.843",
+    "799.208",
+    "381.825",
+    "6.525,69",
+    "17.705",
+    "0,778",
+    "0,353",
+    "0,587"
+   ],
+   [
+    "24/08/2026",
+    "6.400",
+    "812.956",
+    "580.191",
+    "553.226",
+    "6.501,67",
+    "17.703",
+    "−0,778",
+    "0,024",
+    "0,697"
+   ],
+   [
+    "26/08/2026",
+    "6.350",
+    "861.159",
+    "582.785",
+    "456.663",
+    "6.405,69",
+    "17.717",
+    "−0,784",
+    "0,121",
+    "0,604"
+   ],
+   [
+    "27/08/2026",
+    "6.400",
+    "605.560",
+    "357.774",
+    "411.082",
+    "6.521,75",
+    "17.762",
+    "0,784",
+    "−0,069",
+    "0,635"
+   ],
+   [
+    "28/08/2026",
+    "6.475",
+    "1.564.452",
+    "1.195.814",
+    "698.992",
+    "6.518,12",
+    "17.703",
+    "1,165",
+    "0,262",
+    "0,606"
+   ],
+   [
+    "31/08/2026",
+    "6.475",
+    "2.309.045",
+    "2.032.423",
+    "1.898.678",
+    "6.525,48",
+    "17.746",
+    "0,000",
+    "0,034",
+    "0,851"
+   ],
+   [
+    "01/09/2026",
+    "6.600",
+    "1.179.699",
+    "980.409",
+    "317.700",
+    "6.599,94",
+    "17.727",
+    "1,912",
+    "0,511",
+    "0,550"
+   ],
+   [
+    "02/09/2026",
+    "6.675",
+    "1.085.374",
+    "787.760",
+    "556.391",
+    "6.595,78",
+    "17.770",
+    "1,130",
+    "0,172",
+    "0,619"
+   ],
+   [
+    "03/09/2026",
+    "6.775",
+    "1.123.299",
+    "765.097",
+    "459.196",
+    "6.667,89",
+    "17.689",
+    "1,487",
+    "0,250",
+    "0,545"
+   ],
+   [
+    "04/09/2026",
+    "6.700",
+    "939.235",
+    "480.370",
+    "574.972",
+    "6.636,48",
+    "17.636",
+    "−1,113",
+    "−0,090",
+    "0,562"
+   ],
+   [
+    "07/09/2026",
+    "6.625",
+    "651.180",
+    "257.962",
+    "316.676",
+    "6.619,67",
+    "17.653",
+    "−1,126",
+    "−0,102",
+    "0,441"
+   ],
+   [
+    "08/09/2026",
+    "6.675",
+    "1.081.276",
+    "881.109",
+    "479.687",
+    "6.686,44",
+    "17.618",
+    "0,752",
+    "0,295",
+    "0,629"
+   ],
+   [
+    "09/09/2026",
+    "6.525",
+    "1.933.751",
+    "754.425",
+    "1.730.187",
+    "6.678,20",
+    "17.552",
+    "−2,273",
+    "−0,393",
+    "0,642"
+   ],
+   [
+    "10/09/2026",
+    "6.425",
+    "1.968.192",
+    "868.081",
+    "1.719.717",
+    "6.589,34",
+    "17.536",
+    "−1,544",
+    "−0,329",
+    "0,657"
+   ],
+   [
+    "11/09/2026",
+    "6.325",
+    "1.879.227",
+    "711.314",
+    "1.545.346",
+    "6.541,38",
+    "17.611",
+    "−1,569",
+    "−0,370",
+    "0,600"
+   ],
+   [
+    "14/09/2026",
+    "6.500",
+    "2.180.172",
+    "1.251.002",
+    "1.480.327",
+    "6.534,69",
+    "17.635",
+    "2,729",
+    "−0,084",
+    "0,626"
+   ],
+   [
+    "15/09/2026",
+    "6.400",
+    "956.082",
+    "659.496",
+    "712.223",
+    "6.461,15",
+    "17.687",
+    "−1,550",
+    "−0,038",
+    "0,717"
+   ],
+   [
+    "16/09/2026",
+    "6.325",
+    "721.574",
+    "398.934",
+    "503.933",
+    "6.436,85",
+    "17.712",
+    "−1,179",
+    "−0,116",
+    "0,626"
+   ],
+   [
+    "17/09/2026",
+    "6.350",
+    "618.120",
+    "411.365",
+    "450.152",
+    "6.462,43",
+    "17.753",
+    "0,394",
+    "−0,045",
+    "0,697"
+   ],
+   [
+    "18/09/2026",
+    "6.300",
+    "1.767.537",
+    "977.477",
+    "1.545.096",
+    "6.441,16",
+    "17.745",
+    "−0,791",
+    "−0,225",
+    "0,714"
+   ],
+   [
+    "21/09/2026",
+    "6.225",
+    "699.141",
+    "291.858",
+    "502.357",
+    "6.384,73",
+    "17.813",
+    "−1,198",
+    "−0,265",
+    "0,568"
+   ],
+   [
+    "22/09/2026",
+    "6.200",
+    "932.112",
+    "489.520",
+    "652.949",
+    "6.277,04",
+    "17.883",
+    "−0,402",
+    "−0,143",
+    "0,613"
+   ],
+   [
+    "23/09/2026",
+    "6.300",
+    "968.261",
+    "689.206",
+    "716.040",
+    "6.374,91",
+    "17.803",
+    "1,600",
+    "−0,019",
+    "0,726"
+   ],
+   [
+    "24/09/2026",
+    "6.225",
+    "756.486",
+    "603.740",
+    "592.717",
+    "6.298,61",
+    "17.898",
+    "−1,198",
+    "0,009",
+    "0,791"
+   ],
+   [
+    "25/09/2026",
+    "6.250",
+    "894.474",
+    "736.113",
+    "571.106",
+    "6.241,89",
+    "17.917",
+    "0,401",
+    "0,126",
+    "0,731"
+   ],
+   [
+    "28/09/2026",
+    "6.225",
+    "1.121.076",
+    "867.725",
+    "839.244",
+    "6.147,86",
+    "17.965",
+    "−0,401",
+    "0,017",
+    "0,761"
+   ],
+   [
+    "29/09/2026",
+    "6.150",
+    "1.497.834",
+    "988.619",
+    "1.214.129",
+    "6.121,70",
+    "17.998",
+    "−1,212",
+    "−0,102",
+    "0,735"
+   ],
+   [
+    "30/09/2026",
+    "6.075",
+    "2.213.357",
+    "1.615.587",
+    "1.904.603",
+    "6.071,14",
+    "17.877",
+    "−1,227",
+    "−0,082",
+    "0,795"
+   ],
+   [
+    "01/10/2026",
+    "6.000",
+    "1.180.449",
+    "828.465",
+    "894.034",
+    "6.009,50",
+    "17.937",
+    "−1,242",
+    "−0,038",
+    "0,730"
+   ],
+   [
+    "02/10/2026",
+    "6.100",
+    "1.319.203",
+    "1.008.538",
+    "938.153",
+    "6.036,89",
+    "17.898",
+    "1,653",
+    "0,036",
+    "0,738"
+   ],
+   [
+    "05/10/2026",
+    "6.175",
+    "899.057",
+    "711.994",
+    "672.252",
+    "6.118,86",
+    "17.917",
+    "1,222",
+    "0,029",
+    "0,770"
+   ],
+   [
+    "06/10/2026",
+    "6.100",
+    "1.521.734",
+    "1.158.613",
+    "1.183.708",
+    "6.192,93",
+    "17.910",
+    "−1,222",
+    "−0,011",
+    "0,770"
+   ],
+   [
+    "07/10/2026",
+    "6.050",
+    "1.626.908",
+    "930.115",
+    "1.427.053",
+    "6.146,72",
+    "17.880",
+    "−0,823",
+    "−0,211",
+    "0,724"
+   ],
+   [
+    "08/10/2026",
+    "6.000",
+    "1.131.403",
+    "850.292",
+    "851.387",
+    "6.031,28",
+    "17.890",
+    "−0,830",
+    "−0,001",
+    "0,752"
+   ],
+   [
+    "09/10/2026",
+    "6.050",
+    "870.986",
+    "627.756",
+    "633.862",
+    "6.093,76",
+    "17.884",
+    "0,830",
+    "−0,005",
+    "0,724"
+   ],
+   [
+    "12/10/2026",
+    "5.950",
+    "979.651",
+    "514.992",
+    "608.831",
+    "5.936,15",
+    "17.899",
+    "−1,667",
+    "−0,083",
+    "0,574"
+   ],
+   [
+    "13/10/2026",
+    "5.950",
+    "1.227.169",
+    "887.721",
+    "837.389",
+    "5.925,98",
+    "17.930",
+    "0,000",
+    "0,029",
+    "0,703"
+   ],
+   [
+    "14/10/2026",
+    "6.125",
+    "1.363.031",
+    "1.198.769",
+    "842.980",
+    "5.943,02",
+    "17.898",
+    "2,899",
+    "0,174",
+    "0,749"
+   ],
+   [
+    "15/10/2026",
+    "6.075",
+    "1.347.632",
+    "1.208.500",
+    "736.389",
+    "5.863,78",
+    "17.948",
+    "−0,820",
+    "0,243",
+    "0,722"
+   ],
+   [
+    "16/10/2026",
+    "5.175",
+    "12.410.982",
+    "3.093.928",
+    "7.572.279",
+    "5.185,10",
+    "18.052",
+    "−16,034",
+    "−0,420",
+    "0,430"
+   ],
+   [
+    "19/10/2026",
+    "4.820",
+    "3.829.244",
+    "767.174",
+    "2.814.816",
+    "4.996,61",
+    "18.050",
+    "−7,107",
+    "−0,572",
+    "0,468"
+   ],
+   [
+    "20/10/2026",
+    "5.200",
+    "11.310.131",
+    "5.401.413",
+    "7.387.966",
+    "5.278,89",
+    "18.006",
+    "7,588",
+    "−0,155",
+    "0,565"
+   ],
+   [
+    "21/10/2026",
+    "5.275",
+    "4.335.917",
+    "2.958.309",
+    "2.106.526",
+    "5.328,36",
+    "17.986",
+    "1,432",
+    "0,168",
+    "0,584"
+   ],
+   [
+    "22/10/2026",
+    "5.175",
+    "2.869.285",
+    "743.841",
+    "1.938.625",
+    "5.387,90",
+    "18.047",
+    "−1,914",
+    "−0,445",
+    "0,467"
+   ],
+   [
+    "23/10/2026",
+    "5.025",
+    "4.956.239",
+    "2.464.879",
+    "3.983.243",
+    "5.439,26",
+    "18.069",
+    "−2,941",
+    "−0,235",
+    "0,651"
+   ],
+   [
+    "26/10/2026",
+    "4.940",
+    "3.536.412",
+    "1.832.917",
+    "2.305.691",
+    "5.373,09",
+    "18.116",
+    "−1,706",
+    "−0,114",
+    "0,585"
+   ],
+   [
+    "27/10/2026",
+    "4.900",
+    "3.668.462",
+    "1.867.948",
+    "1.985.688",
+    "5.266,13",
+    "18.139",
+    "−0,813",
+    "−0,031",
+    "0,525"
+   ],
+   [
+    "28/10/2026",
+    "5.275",
+    "5.836.954",
+    "4.241.943",
+    "1.962.261",
+    "5.282,31",
+    "18.183",
+    "7,374",
+    "0,367",
+    "0,531"
+   ],
+   [
+    "29/10/2026",
+    "4.940",
+    "3.124.399",
+    "991.939",
+    "1.992.421",
+    "5.098,06",
+    "18.128",
+    "−6,561",
+    "−0,335",
+    "0,478"
+   ],
+   [
+    "30/10/2026",
+    "4.980",
+    "2.863.863",
+    "1.774.231",
+    "1.786.665",
+    "5.057,05",
+    "18.138",
+    "0,806",
+    "−0,003",
+    "0,622"
+   ],
+   [
+    "02/11/2026",
+    "4.980",
+    "1.966.181",
+    "1.065.844",
+    "1.297.949",
+    "5.096,83",
+    "18.161",
+    "0,000",
+    "−0,098",
+    "0,601"
+   ],
+   [
+    "03/11/2026",
+    "4.840",
+    "2.661.033",
+    "1.496.416",
+    "1.546.170",
+    "4.904,29",
+    "18.148",
+    "−2,852",
+    "−0,016",
+    "0,572"
+   ],
+   [
+    "04/11/2026",
+    "4.930",
+    "2.690.998",
+    "1.923.943",
+    "1.653.658",
+    "4.919,77",
+    "18.140",
+    "1,842",
+    "0,076",
+    "0,665"
+   ],
+   [
+    "05/11/2026",
+    "5.125",
+    "1.663.369",
+    "1.188.927",
+    "592.514",
+    "5.030,26",
+    "18.094",
+    "3,879",
+    "0,335",
+    "0,535"
+   ],
+   [
+    "06/11/2026",
+    "5.200",
+    "1.601.528",
+    "1.114.092",
+    "690.449",
+    "5.050,43",
+    "18.130",
+    "1,453",
+    "0,235",
+    "0,563"
+   ],
+   [
+    "09/11/2026",
+    "5.325",
+    "2.810.691",
+    "2.174.723",
+    "1.189.237",
+    "5.073,77",
+    "18.103",
+    "2,375",
+    "0,293",
+    "0,598"
+   ]
+  ]
+ }
+}

@@ -1,0 +1,165 @@
+
+==============================================================================
+1. UJI STASIONERITAS AUGMENTED DICKEY-FULLER (H0: data tidak stasioner)
+==============================================================================
+Variabel  Statistik ADF     p-value   Lag      n  Kritis 1%  Kritis 5%
+Y              -31.4039   0.000e+00     1   1648    -3.4343    -2.8633
+X1             -11.4390   6.244e-21     4   1645    -3.4343    -2.8633
+X2              -9.8066   5.805e-17     6   1643    -3.4343    -2.8633
+RM             -21.5156   0.000e+00     2   1647    -3.4343    -2.8633
+KURS           -10.5150   1.001e-18    10   1639    -3.4343    -2.8633
+
+Data level asal (log harga BBCA disesuaikan stock split, log IHSG, log JISDOR):
+lbbca           -1.2460   6.535e-01     2   1647    -3.4343    -2.8633
+d.lbbca        -31.3944   0.000e+00     1   1647    -3.4343    -2.8633
+lihsg           -1.5264   5.204e-01     3   1646    -3.4343    -2.8633
+d.lihsg        -21.5127   0.000e+00     2   1646    -3.4343    -2.8633
+lkurs           -1.4892   5.388e-01    11   1638    -3.4343    -2.8633
+d.lkurs        -10.4976   1.105e-18    10   1638    -3.4343    -2.8633
+
+==============================================================================
+1b. UJI KOINTEGRASI JOHANSEN (konstanta)
+==============================================================================
+Data level lbbca, lihsg, lkurs (3 lag selisih):
+H0             Trace  Kritis 5%  Max-eigen  Kritis 5%
+r <= 0         13.42    29.7961       6.04    21.1314
+r <= 1          7.38    15.4943       4.22    14.2639
+r <= 2          3.16     3.8415       3.16     3.8415
+
+Variabel model Y, X1, X2, RM, KURS (5 lag selisih):
+H0             Trace  Kritis 5%  Max-eigen  Kritis 5%
+r <= 0       1012.81    69.8189     342.41    33.8777
+r <= 1        670.40    47.8545     254.83    27.5858
+r <= 2        415.57    29.7961     206.41    21.1314
+r <= 3        209.16    15.4943     109.19    14.2639
+r <= 4         99.97     3.8415      99.97     3.8415
+
+==============================================================================
+2. REGRESI OLS, GALAT BAKU BIASA
+==============================================================================
+                            OLS Regression Results                            
+==============================================================================
+Dep. Variable:                      Y   R-squared:                       0.630
+Model:                            OLS   Adj. R-squared:                  0.629
+Method:                 Least Squares   F-statistic:                     700.5
+Date:                Wed, 25 Nov 2026   Prob (F-statistic):               0.00
+Time:                        02:31:43   Log-Likelihood:                -2496.2
+No. Observations:                1650   AIC:                             5002.
+Df Residuals:                    1645   BIC:                             5030.
+Df Model:                           4                                         
+Covariance Type:            nonrobust                                         
+==============================================================================
+                 coef    std err          t      P>|t|      [0.025      0.975]
+------------------------------------------------------------------------------
+Intercept      0.4198      0.187      2.242      0.025       0.053       0.787
+X1             3.1548      0.124     25.444      0.000       2.912       3.398
+X2            -0.5812      0.284     -2.047      0.041      -1.138      -0.024
+RM             0.8583      0.024     35.479      0.000       0.811       0.906
+KURS           0.0555      0.070      0.792      0.429      -0.082       0.193
+==============================================================================
+Omnibus:                      298.057   Durbin-Watson:                   2.011
+Prob(Omnibus):                  0.000   Jarque-Bera (JB):             1308.228
+Skew:                           0.797   Prob(JB):                    8.35e-285
+Kurtosis:                       7.060   Cond. No.                         15.4
+==============================================================================
+
+Notes:
+[1] Standard Errors assume that the covariance matrix of the errors is correctly
+    specified.
+
+ADF residual OLS: statistik = -15.6604   p = 1.557e-28
+
+==============================================================================
+3. UJI ASUMSI KLASIK
+==============================================================================
+Normalitas   Jarque-Bera        stat = 1308.2280   p = 8.354e-285
+             skewness = 0.7974   kurtosis = 7.0602
+             Kolmogorov-Smirnov stat = 0.0524   p = 2.196e-04
+Multikolinearitas (VIF):
+             X1     VIF = 1.1164
+             X2     VIF = 1.0174
+             RM     VIF = 1.1884
+             KURS   VIF = 1.0976
+Heteroskedastisitas  Breusch-Pagan (Koenker) LM = 25.3854  p = 4.208e-05
+                     White                   LM = 250.5654  p = 2.196e-45
+Autokorelasi Durbin-Watson = 2.0109
+             Breusch-Godfrey (5 lag) LM = 22.5677  p = 4.082e-04
+
+==============================================================================
+4. REGRESI UTAMA: OLS DENGAN GALAT BAKU NEWEY-WEST (lag 7)
+==============================================================================
+                            OLS Regression Results                            
+==============================================================================
+Dep. Variable:                      Y   R-squared:                       0.630
+Model:                            OLS   Adj. R-squared:                  0.629
+Method:                 Least Squares   F-statistic:                     226.1
+Date:                Wed, 25 Nov 2026   Prob (F-statistic):          9.76e-155
+Time:                        02:31:43   Log-Likelihood:                -2496.2
+No. Observations:                1650   AIC:                             5002.
+Df Residuals:                    1645   BIC:                             5030.
+Df Model:                           4                                         
+Covariance Type:                  HAC                                         
+==============================================================================
+                 coef    std err          t      P>|t|      [0.025      0.975]
+------------------------------------------------------------------------------
+Intercept      0.4198      0.212      1.978      0.048       0.003       0.836
+X1             3.1548      0.166     19.005      0.000       2.829       3.480
+X2            -0.5812      0.304     -1.912      0.056      -1.177       0.015
+RM             0.8583      0.056     15.247      0.000       0.748       0.969
+KURS           0.0555      0.091      0.612      0.541      -0.123       0.234
+==============================================================================
+Omnibus:                      298.057   Durbin-Watson:                   2.011
+Prob(Omnibus):                  0.000   Jarque-Bera (JB):             1308.228
+Skew:                           0.797   Prob(JB):                    8.35e-285
+Kurtosis:                       7.060   Cond. No.                         15.4
+==============================================================================
+
+Notes:
+[1] Standard Errors are heteroscedasticity and autocorrelation robust (HAC) using 7
+    lags and without small sample correction
+
+Uji Wald H3 (X1 = X2 = 0), kovarians Newey-West:
+   F = 192.9729   df = (2, 1645)   p = 5.183e-76
+
+Uji t satu sisi kanan (Ha: beta > 0), df = 1645, t kritis 5% = 1.6458
+   X1: t = 19.0052   p satu sisi = 2.8722e-73
+   X2: t = -1.9124   p satu sisi = 9.7200e-01
+
+==============================================================================
+5. UJI KAUSALITAS GRANGER DAN VECTOR AUTOREGRESSION
+==============================================================================
+Granger bivariat Y-X1, lag = 4 (AIC). H0: variabel kiri tidak menyebabkan variabel
+    kanan.
+      X1 -> Y   F = 1.5025   F kritis 5% = 2.375   p = 0.1987   df = (4, 3274)
+       Y -> X1  F = 0.6651   F kritis 5% = 2.375   p = 0.6162   df = (4, 3274)
+
+Pemilihan lag VAR (X1, X2, Y; eksogen RM, KURS):
+ VAR Order Selection (* highlights the minimums)  
+==================================================
+       AIC         BIC         FPE         HQIC   
+--------------------------------------------------
+0       -7.523      -7.494   0.0005404      -7.512
+1       -8.057      -7.998   0.0003168      -8.035
+2       -8.145      -8.056   0.0002902      -8.112
+3       -8.184     -8.065*   0.0002792     -8.140*
+4       -8.191      -8.043   0.0002770      -8.136
+5      -8.193*      -8.015  0.0002766*      -8.127
+6       -8.193      -7.985   0.0002766      -8.116
+7       -8.188      -7.950   0.0002781      -8.100
+8       -8.182      -7.915   0.0002798      -8.083
+9       -8.177      -7.880   0.0002811      -8.067
+10      -8.169      -7.843   0.0002834      -8.048
+--------------------------------------------------
+
+Uji kausalitas Granger dalam VAR, lag = 5 (AIC):
+      X1 -> Y   F = 0.3853   F kritis 5% = 2.216   p = 0.8592   df = (5, 4881)
+      X2 -> Y   F = 0.6056   F kritis 5% = 2.216   p = 0.6956   df = (5, 4881)
+   X1+X2 -> Y   F = 0.4949   F kritis 5% = 1.833   p = 0.8945   df = (10, 4881)
+       Y -> X1  F = 0.6385   F kritis 5% = 2.216   p = 0.6704   df = (5, 4881)
+       Y -> X2  F = 0.2103   F kritis 5% = 2.216   p = 0.9583   df = (5, 4881)
+
+Korelasi residual VAR:
+        X1      X2       Y
+X1  1.0000  0.1107  0.6478
+X2  0.1107  1.0000  0.0397
+Y   0.6478  0.0397  1.0000

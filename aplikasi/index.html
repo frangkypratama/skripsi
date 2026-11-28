@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Lab Hitung Skripsi BBCA</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="css/tabler.min.css">
+<style>
+:root{--tblr-font-sans-serif:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+.navbar-vertical .nav-link{font-size:.8125rem;padding-top:.35rem;padding-bottom:.35rem}
+.navbar-vertical .nav-link .badge{font-size:.6875rem}
+.step{scroll-margin-top:1rem}
+pre.out{font-size:.75rem;max-height:420px;overflow:auto;white-space:pre;margin:0}
+textarea.kode{font-size:.75rem;white-space:pre;tab-size:4}
+.gbr img{max-width:100%;height:auto;background:#fff;border-radius:4px;border:1px solid var(--tblr-border-color)}
+.card-table td.num{font-variant-numeric:tabular-nums;white-space:nowrap;text-align:end}
+</style>
+</head>
+<body>
+<div class="page">
+  <aside class="navbar navbar-vertical navbar-expand-lg" data-bs-theme="dark">
+    <div class="container-fluid">
+      <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#sidebar-menu" aria-controls="sidebar-menu" aria-expanded="false" aria-label="Menu langkah"><span class="navbar-toggler-icon"></span></button>
+      <div class="navbar-brand navbar-brand-autodark px-lg-3 fs-4">Lab Hitung BBCA</div>
+      <div class="collapse navbar-collapse" id="sidebar-menu">
+        <ul class="navbar-nav pt-lg-2" id="nav"></ul>
+      </div>
+    </div>
+  </aside>
+
+  <div class="page-wrapper">
+    <div class="page-header d-print-none">
+      <div class="container-xl">
+        <div class="row g-2 align-items-center">
+          <div class="col">
+            <div class="page-pretitle">Skripsi S1 Manajemen, Universitas Siber Asia</div>
+            <h2 class="page-title">Replikasi Perhitungan</h2>
+          </div>
+          <div class="col-auto ms-auto">
+            <button class="btn btn-primary" id="semua" disabled>Jalankan semua langkah</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="page-body">
+      <div class="container-xl">
+        <div class="row row-deck row-cards mb-3">
+          <div class="col-sm-6 col-lg-3">
+            <div class="card"><div class="card-body">
+              <div class="subheader">Angka cocok dengan naskah</div>
+              <div class="h1 mb-2" id="skor">0 / 0</div>
+              <div class="progress progress-sm"><div class="progress-bar bg-success" id="mOk" style="width:0"></div><div class="progress-bar bg-danger" id="mBeda" style="width:0"></div></div>
+            </div></div>
+          </div>
+          <div class="col-sm-6 col-lg-3">
+            <div class="card"><div class="card-body">
+              <div class="subheader">Langkah dijalankan</div>
+              <div class="h1 mb-0" id="nLangkah">0 / 0</div>
+            </div></div>
+          </div>
+          <div class="col-sm-6 col-lg-3">
+            <div class="card"><div class="card-body">
+              <div class="subheader">Observasi</div>
+              <div class="h1 mb-0">1.650 <span class="fs-5 fw-normal text-secondary">hari bursa</span></div>
+            </div></div>
+          </div>
+          <div class="col-sm-6 col-lg-3">
+            <div class="card"><div class="card-body">
+              <div class="subheader">Status Python</div>
+              <div class="d-flex align-items-center gap-2 mt-1"><span class="status-dot status-dot-animated status-yellow" id="dotPy"></span><span id="status" class="small">Memuat halaman</span></div>
+            </div></div>
+          </div>
+        </div>
+
+        <div class="card mb-3">
+          <div class="card-header"><h3 class="card-title">Data penelitian</h3></div>
+          <div class="card-body">
+            <div class="datagrid">
+              <div class="datagrid-item"><div class="datagrid-title">Judul</div><div class="datagrid-content">Pengaruh Beli Bersih Investor Asing dan Partisipasi Investor Asing terhadap Return Saham PT Bank Central Asia Tbk (BBCA) Periode 2020–2026</div></div>
+              <div class="datagrid-item"><div class="datagrid-title">Penulis</div><div class="datagrid-content">Frangky Pratama Sinurat (250201021176)</div></div>
+              <div class="datagrid-item"><div class="datagrid-title">Sumber data</div><div class="datagrid-content">BEI, Yahoo Finance, Bank Indonesia (JISDOR)</div></div>
+              <div class="datagrid-item"><div class="datagrid-title">Periode</div><div class="datagrid-content">3 Januari 2020 – 9 November 2026</div></div>
+              <div class="datagrid-item"><div class="datagrid-title">Model</div><div class="datagrid-content">OLS, galat baku Newey-West (lag 7)</div></div>
+              <div class="datagrid-item"><div class="datagrid-title">Pemeriksaan</div><div class="datagrid-content">23 langkah, 245 angka, 2.664 sel lampiran</div></div>
+              <div class="datagrid-item"><div class="datagrid-title">Perangkat</div><div class="datagrid-content">Python 3.12, statsmodels 0.14.4</div></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card mb-3">
+          <div class="card-header">
+            <h3 class="card-title">Kode bantu</h3>
+            <div class="card-actions"><button class="btn btn-sm" type="button" data-bs-toggle="collapse" data-bs-target="#pre">Tampilkan</button></div>
+          </div>
+          <div class="collapse" id="pre"><div class="card-body"><textarea class="form-control font-monospace kode" rows="14" readonly id="preludeTxt"></textarea></div></div>
+        </div>
+
+        <div id="langkah"></div>
+
+        <div class="card">
+          <div class="card-header"><h3 class="card-title">Catatan</h3></div>
+          <div class="card-body text-secondary small">
+            <ol class="mb-0 ps-3">
+              <li>Python dijalankan di browser dengan Pyodide 0.27.2 (pandas 2.2.3, statsmodels 0.14.4, scipy 1.14.1, matplotlib 3.8.4). Unduhan pertama sekitar 55 MB dari CDN Pyodide.</li>
+              <li>Data mentah sama dengan folder <code>data/raw</code> pada paket replikasi. Kode setiap langkah sama dengan <code>analisis.py</code> dan <code>alternatif_nw.py</code>.</li>
+              <li>Uji Breusch-Godfrey dihitung manual. Fungsi bawaan statsmodels 0.14 memasukkan konstanta dua kali (hasil 22,49); naskah memakai statsmodels 0.15 (22,57).</li>
+              <li>Kolom Naskah berisi angka dari naskah versi 27 November 2026. Langkah bootstrap dan Huber (terakhir) tidak termuat dalam naskah.</li>
+              <li>Koefisien X1 bergulir tertinggi 2021–2024 bernilai 3,576 (13 April 2021). Angka ini ditampilkan dengan pembulatan ke bawah (3,5) mengikuti penulisan "sekitar 2,4 sampai 3,5" pada subbab 4.3.5; nilai lengkapnya tercetak pada keluaran langkah tersebut.</li>
+              <li>Tabel 4.1 (kinerja keuangan BCA) dan Tabel 4.2 (kronologi) bersumber dari laporan keuangan dan berita, bukan hasil hitungan, sehingga tidak dimuat di sini.</li>
+            </ol>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+{
+  const set = () => { const t = document.documentElement.dataset.theme;
+    document.body.setAttribute("data-bs-theme", t === "dark" || t === "light" ? t : (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light")); };
+  set(); new MutationObserver(set).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", set);
+}
+</script>
+<script src="https://cdn.jsdelivr.net/npm/@tabler/core@1.7.5/dist/js/tabler.min.js"></script>
+<script src="https://cdn.jsdelivr.net/pyodide/v0.27.2/full/pyodide.js"></script>
+<script>
+{
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+let py = null, data = null, preludeOk = false, sibuk = false;
+const state = [];
+const tunggu = () => new Promise(r => setTimeout(r, 30));
+
+function setStatus(t, warna = "yellow", animasi = true){
+  $("#status").textContent = t;
+  $("#dotPy").className = `status-dot status-${warna}` + (animasi ? " status-dot-animated" : "");
+}
+
+function statusLangkah(i){
+  const s = state[i], n = data.langkah[i].cek.length, nb = $("#nb-" + i), hb = $("#hb-" + i);
+  let cls = "bg-secondary-lt", teks = "Belum";
+  if (s.jalan === "proses") { cls = "bg-blue-lt"; teks = "Proses"; }
+  else if (s.jalan) { const ok = s.hasil.filter(Boolean).length; cls = ok === n ? "bg-green-lt" : "bg-red-lt"; teks = `${ok}/${n}`; }
+  nb.className = `badge ms-auto ${cls}`; nb.textContent = teks;
+  hb.className = `badge ${cls}`; hb.textContent = s.jalan === true ? `${s.hasil.filter(Boolean).length} dari ${n} cocok` : teks;
+}
+
+function render(){
+  $("#nav").innerHTML = data.langkah.map((s, i) => `<li class="nav-item"><a class="nav-link" href="#${s.id}"><span class="nav-link-title text-wrap">${i + 1}. ${esc(s.judul)}</span><span class="badge ms-auto bg-secondary-lt" id="nb-${i}">Belum</span></a></li>`).join("");
+  $("#preludeTxt").value = data.prelude;
+  $("#langkah").innerHTML = data.langkah.map((s, i) => `
+  <div class="card mb-3 step" id="${s.id}">
+    <div class="card-header">
+      <div>
+        <h3 class="card-title">${i + 1}. ${esc(s.judul)}</h3>
+        <p class="card-subtitle">${esc(s.letak)}</p>
+      </div>
+      <div class="card-actions"><span class="badge bg-secondary-lt" id="hb-${i}">Belum</span></div>
+    </div>
+    <div class="card-body">
+      <p class="text-secondary">${esc(s.awam)}</p>
+      <div class="btn-list mb-3">
+        <button class="btn btn-primary btn-sm" data-run="${i}" disabled>Jalankan</button>
+        <button class="btn btn-sm" type="button" data-bs-toggle="collapse" data-bs-target="#kc-${i}">Kode</button>
+        <button class="btn btn-sm" data-reset="${i}">Kembalikan kode</button>
+        <button class="btn btn-sm" data-copy="${i}">Salin</button>
+      </div>
+      <div class="collapse mb-3" id="kc-${i}"><textarea class="form-control font-monospace kode" id="kode-${i}" spellcheck="false" rows="${Math.min(30, s.kode.split("\n").length + 1)}"></textarea></div>
+      <pre class="out mb-3" id="out-${i}" hidden></pre>
+      <div class="gbr" id="gbr-${i}"></div>
+    </div>
+    <div class="table-responsive">
+      <table class="table table-vcenter card-table">
+        <thead><tr><th>Item</th><th>Letak</th><th class="text-end">Naskah</th><th class="text-end">Hasil</th><th class="w-1">Status</th></tr></thead>
+        <tbody>${s.cek.map((c, j) => `<tr><td>${esc(c.label)}</td><td class="text-secondary">${esc(c.letak)}</td><td class="num">${esc(c.skripsi)}</td><td class="num text-secondary" id="v-${i}-${j}">–</td><td><span class="badge bg-secondary-lt" id="st-${i}-${j}">Belum</span></td></tr>`).join("")}</tbody>
+      </table>
+    </div>
+  </div>`).join("");
+  data.langkah.forEach((s, i) => { $("#kode-" + i).value = s.kode; state[i] = { jalan: false, hasil: [] }; });
+  document.addEventListener("click", e => {
+    const b = e.target.closest("button"); if (!b) return;
+    if (b.dataset.run) jalankanSampai(+b.dataset.run, true);
+    if (b.dataset.reset) $("#kode-" + b.dataset.reset).value = data.langkah[+b.dataset.reset].kode;
+    if (b.dataset.copy) navigator.clipboard?.writeText($("#kode-" + b.dataset.copy).value).then(() => { b.textContent = "Tersalin"; setTimeout(() => b.textContent = "Salin", 1500); }).catch(() => {});
+  });
+  $("#semua").addEventListener("click", () => jalankanSampai(data.langkah.length - 1, false));
+}
+
+function skor(){
+  let ok = 0, beda = 0, total = 0;
+  data.langkah.forEach((s, i) => { total += s.cek.length; for (const h of state[i].hasil) h ? ok++ : beda++; });
+  $("#skor").textContent = `${ok} / ${total}`;
+  $("#mOk").style.width = (100 * ok / total) + "%"; $("#mBeda").style.width = (100 * beda / total) + "%";
+  $("#nLangkah").textContent = `${state.filter(s => s.jalan === true).length} / ${data.langkah.length}`;
+}
+
+function tombol(aktif){ document.querySelectorAll("button[data-run], #semua").forEach(b => b.disabled = !aktif); }
+
+async function jalankanSampai(n, ulangTerakhir){
+  if (sibuk || !py) return; sibuk = true; tombol(false);
+  try {
+    if (!preludeOk) { setStatus("Menjalankan kode bantu"); await tunggu(); py.globals.set("NASKAH_LAMPIRAN", py.toPy(data.naskah_lampiran)); await py.runPythonAsync(data.prelude); preludeOk = true; }
+    for (let i = 0; i <= n; i++) {
+      if (state[i].jalan === true && !(ulangTerakhir && i === n)) continue;
+      if (!(await jalankan(i))) return;
+    }
+    setStatus("Selesai", "green", false);
+  } finally { sibuk = false; tombol(true); }
+}
+
+async function jalankan(i){
+  const s = data.langkah[i], out = $("#out-" + i);
+  state[i].jalan = "proses"; statusLangkah(i);
+  setStatus(`Langkah ${i + 1}: ${s.judul}`, "blue"); await tunggu();
+  let teks = ""; py.setStdout({ batched: t => teks += t + "\n" }); py.setStderr({ batched: t => teks += t + "\n" });
+  out.hidden = false; out.classList.remove("text-danger"); $("#gbr-" + i).innerHTML = "";
+  try {
+    await py.runPythonAsync("GAMBAR.clear()\n" + $("#kode-" + i).value);
+  } catch (err) {
+    out.textContent = teks + "\n" + String(err.message || err).split("\n").slice(-6).join("\n"); out.classList.add("text-danger");
+    state[i].jalan = true; state[i].hasil = s.cek.map(() => false); statusLangkah(i); skor();
+    setStatus(`Langkah ${i + 1} gagal`, "red", false); return false;
+  }
+  out.textContent = teks.trimEnd() || "(tidak ada keluaran teks)";
+  const g = py.globals.get("GAMBAR").toJs();
+  $("#gbr-" + i).innerHTML = g.map(b => `<img class="mb-2" alt="Grafik langkah ${i + 1}" src="data:image/png;base64,${b}">`).join("");
+  state[i].hasil = s.cek.map((c, j) => {
+    let v; try { v = String(py.runPython(c.ekspr)); } catch (e) { v = "galat"; }
+    const sama = v === c.skripsi;
+    const el = $(`#v-${i}-${j}`); el.className = "num " + (sama ? "" : "text-danger fw-bold"); el.textContent = v;
+    const st = $(`#st-${i}-${j}`); st.className = "badge " + (sama ? "bg-green-lt" : "bg-red-lt"); st.textContent = sama ? "Cocok" : "Beda";
+    return sama;
+  });
+  state[i].jalan = true; statusLangkah(i); skor();
+  return true;
+}
+
+(async () => {
+  try {
+    const [l, m] = await Promise.all([fetch("langkah.json").then(r => r.json()), fetch("mentah.json").then(r => r.json())]);
+    data = l; render(); skor();
+    const t0 = Date.now(), dt = () => Math.round((Date.now() - t0) / 1000) + " s";
+    setStatus("Memuat Python");
+    py = await loadPyodide();
+    setStatus(`Memuat pustaka (${dt()})`);
+    await py.loadPackage(["numpy", "pandas", "scipy", "statsmodels", "matplotlib"], {
+      messageCallback: () => setStatus(`Memuat pustaka (${dt()})`),
+      errorCallback: msg => setStatus("Gagal memuat pustaka: " + msg, "red", false) });
+    py.FS.mkdirTree("/data/raw");
+    for (const [k, v] of Object.entries(m)) py.FS.writeFile("/data/raw/" + k, v);
+    setStatus(`Siap (${dt()})`, "green", false);
+    tombol(true);
+  } catch (e) {
+    setStatus("Gagal dimuat: " + (e.message || e), "red", false);
+  }
+})();
+}
+</script>
+</body>
+</html>
